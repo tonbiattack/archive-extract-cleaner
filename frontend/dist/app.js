@@ -2315,7 +2315,7 @@
     return [];
   }
 
-  // 不要と判定した項目のアーカイブだけをごみ箱へ移す。解凍済みフォルダは残す。
+  // 選択項目のアーカイブだけをごみ箱へ移す。解凍済みフォルダは残す。
   function buildZipOnlyRequests(options) {
     const requests = [];
     const blocked = [];
@@ -2362,11 +2362,9 @@
     const selection = Array.from(state.selected, ([id, item]) => ({id, name: item.name, deletable: item.deletable, triage: item.triage}));
     const blocked = selection.filter(item => !item.deletable);
     const details = blocked.length ? '<p class="result-fail">フォルダ整理は全選択項目が検証済みである必要があります。対象外:</p><ul>' + blocked.map(item => '<li>' + esc(item.name || item.id) + ' — 安全なフォルダ整理の条件を満たしていません</li>').join('') + '</ul>' : '';
-    const zipTargets = selection.filter(item => (item.triage || "") === "discard");
-    const zipBlocked = zipTargets.length !== selection.length;
     openModal({title:"選択項目のごみ箱移動", wide:true,
-      body:'<p>チェック済みの ' + selection.length + ' 項目が対象です。右クリックした行ではなく選択項目を処理します。</p><p>フォルダ整理は検証済みフォルダのみ。破棄は「破棄」と判定済みの項目のアーカイブとフォルダを対象にします。ZIPのみは「不要」と判定済みの項目のアーカイブだけを移動し、解凍済みフォルダは残します。混在する選択は分けてください。</p>' + details,
-      actions:[{label:"キャンセル",onClick:closeModal}, {label:"検証済みフォルダを整理",disabled:blocked.length > 0,onClick:() => beginDelete(selection)}, {label:"不要判定のZIPのみ移動",disabled:zipBlocked,onClick:() => beginZipOnly(zipTargets)}, {label:"破棄と判定した項目を処理",className:"btn danger",onClick:() => beginDiscard(selection)}]});
+      body:'<p>チェック済みの ' + selection.length + ' 項目が対象です。右クリックした行ではなく選択項目を処理します。</p><p>フォルダ整理は検証済みフォルダのみ。破棄は「破棄」と判定済みの項目のアーカイブとフォルダを対象にします。ZIPのみはアーカイブだけを移動し、解凍済みフォルダは残します（ごみ箱から戻せます）。両方の移動は破棄で行ってください。</p>' + details,
+      actions:[{label:"キャンセル",onClick:closeModal}, {label:"検証済みフォルダを整理",disabled:blocked.length > 0,onClick:() => beginDelete(selection)}, {label:"ZIPのみ移動",onClick:() => beginZipOnly(selection)}, {label:"破棄と判定した項目を処理",className:"btn danger",onClick:() => beginDiscard(selection)}]});
   }
 
   // 通常ケース（検証済みフォルダのみ）は1画面で完結させる。
@@ -2468,7 +2466,7 @@
       })
       .join("");
     const body =
-      '<p class="muted">解凍済みフォルダのみ移動できます。ZIPのみは「不要」と判定した項目だけ選べます。ZIPとフォルダの両方を破棄するには、項目を「破棄」と判定し、「破棄と判定した選択項目をごみ箱へ」を使用してください。</p>' +
+      '<p class="muted">解凍済みフォルダのみ移動できます。ZIPのみはアーカイブだけをごみ箱へ移し、解凍済みフォルダは残します。ZIPとフォルダの両方を移動するには、項目を「破棄」と判定し、「破棄と判定した選択項目をごみ箱へ」を使用してください。</p>' +
       '<div class="move-list">' +
       cards +
       "</div>" +

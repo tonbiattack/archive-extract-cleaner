@@ -2254,12 +2254,16 @@
       if (!Number.isInteger(preview.itemCount) || preview.itemCount !== ids.length || !Number.isInteger(preview.targetCount) || preview.targetCount !== preview.paths.length || !Number.isFinite(preview.bytes) || preview.bytes < 0) throw new Error("選択件数、対象件数またはサイズを確認できません。再スキャンしてください。");
       if (preview.targets.some(target => !ids.includes(target.itemId))) throw new Error("選択外の対象が含まれています");
       const details = '<p>対象 ' + preview.itemCount + ' 項目 / ファイル ' + preview.fileCount + ' 件 / フォルダ ' + preview.folderCount + ' 件 / ' + esc(fmtBytes(preview.bytes)) + '</p><ul class="move-targets">' + preview.targets.map(target => '<li>' + esc(target.path) + ' — ' + (target.kind === 'file' ? 'ファイル' : 'フォルダ') + ' / 手動で破棄と判定（内容一致の検証による重複判定ではありません）</li>').join('') + '</ul>';
+      // 親フォルダの内側にある項目は個別には移動しない。対象件数と実際の
+      // 移動が食い違って見えないよう、別に示す。
+      const covered = Array.isArray(preview.covered) ? preview.covered : [];
+      const coveredNote = covered.length ? '<p class="modal-note">次の項目は親フォルダと一緒にごみ箱へ入るため、個別には移動しません。</p><ul class="move-targets">' + covered.map(entry => '<li>' + esc(entry.path) + ' — ' + esc(entry.coveredBy) + ' に含まれます</li>').join('') + '</ul>' : '';
       openModal({
         title: "手動破棄対象の確認", wide: true,
-        body: '<p class="modal-note">以下のすべてのパスをWindowsのごみ箱へ移動します。最後のコピーが失われる可能性があります。</p>' + details,
+        body: '<p class="modal-note">以下のすべてのパスをWindowsのごみ箱へ移動します。最後のコピーが失われる可能性があります。</p>' + details + coveredNote,
         actions: [
           {label: "キャンセル", className: "btn", onClick: closeModal},
-          {label: "確認を続ける", className: "btn danger", onClick: () => openModal({title:"手動破棄の追加確認", wide:true, body:'<p>手動破棄対象を移動すると、最後のコピーが失われる可能性があります。全パスを確認し、破棄することに同意しますか？</p>' + details, actions:[{label:"キャンセル", onClick:closeModal}, {label:"同意してごみ箱に移動", className:"btn danger", onClick:() => executeDiscard(preview.token)}]})}
+          {label: "確認を続ける", className: "btn danger", onClick: () => openModal({title:"手動破棄の追加確認", wide:true, body:'<p>手動破棄対象を移動すると、最後のコピーが失われる可能性があります。全パスを確認し、破棄することに同意しますか？</p>' + details + coveredNote, actions:[{label:"キャンセル", onClick:closeModal}, {label:"同意してごみ箱に移動", className:"btn danger", onClick:() => executeDiscard(preview.token)}]})}
         ]
       });
     } catch (error) { toast("破棄対象の確認に失敗しました（全選択項目は処理されません）: " + (error.message || String(error)), true); }
@@ -2274,7 +2278,7 @@
       const outcome = await api("RecycleDiscardDetailed", token, true);
       const results = outcome && outcome.results;
       if (!Array.isArray(results)) throw new Error("処理結果を確認できません");
-      const body = (outcome.warning ? '<p class="result-fail">警告: ' + esc(outcome.warning) + '</p>' : '') + '<ul class="move-targets">' + results.map(result => '<li>' + esc(result.path) + ' — ' + (result.success ? '成功' + (result.reason ? '（警告: ' + esc(result.reason) + '）' : '') : '失敗: ' + esc(result.reason || '理由不明')) + '</li>').join('') + '</ul>';
+      const body = (outcome.warning ? '<p class="result-fail">警告: ' + esc(outcome.warning) + '</p>' : '') + '<ul class="move-targets">' + results.map(result => '<li>' + esc(result.path) + ' — ' + discardResultLabel(result) + '</li>').join('') + '</ul>';
       state.selected.clear();
       state.deleting = false;
       openModal({title:"ごみ箱移動の結果", body, wide:true, actions:[{label:"閉じる", className:"btn", onClick:closeModal}]});
@@ -2284,6 +2288,12 @@
     } finally {
       state.deleting = false; state.busy = false; updateBusyUI(); updateSelectionUI(); reloadRows(false);
     }
+  }
+  // 親フォルダと一緒に移動した対象は、個別の移動ではないことを示す。
+  function discardResultLabel(result) {
+    if (!result.success) return "失敗: " + esc(result.reason || "理由不明");
+    if (/^moved with /.test(result.reason || "")) return "親フォルダと一緒に移動";
+    return result.reason ? "成功（警告: " + esc(result.reason) + "）" : "成功";
   }
   // ---------- discard end ----------
 

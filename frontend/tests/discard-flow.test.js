@@ -51,6 +51,21 @@ test('successful recycle displays escaped backend warning while retaining succes
   assert.match(h.dialogs.at(-1).body, /warning &lt;unsafe>/);
   assert.equal(h.reloads.length, 1);
 });
+test('covered targets are reported as moving with their parent folder', async () => {
+  const h = harness(async name => name === 'PreviewDiscard'
+    ? {token:'tok', paths:['C:\\outer'], itemCount:2, targetCount:1, fileCount:0, folderCount:1, bytes:10,
+       targets:[{path:'C:\\outer',kind:'folder',reason:'manual_discard',itemId:'a'}],
+       covered:[{path:'C:\\outer\\inner.zip',itemId:'b',coveredBy:'C:\\outer'}]}
+    : {results:[{path:'C:\\outer',success:true},{path:'C:\\outer\\inner.zip',success:true,reason:'moved with C:\\outer'}]});
+  await h.context.beginDiscard();
+  assert.match(h.dialogs[0].body, /親フォルダと一緒に/);
+  assert.match(h.dialogs[0].body, /C:\\outer\\inner\.zip/);
+  await h.dialogs[0].actions[1].onClick();
+  assert.match(h.dialogs[1].body, /親フォルダと一緒に/);
+  await h.dialogs[1].actions[1].onClick();
+  assert.match(h.dialogs.at(-1).body, /親フォルダと一緒に移動/);
+  assert.doesNotMatch(h.dialogs.at(-1).body, /警告/);
+});
 test('discard rejects malformed preview and never recycles', async () => {
   const calls=[]; const h=harness(async name=>{calls.push(name); return {token:'',paths:['relative']};});
   await h.context.beginDiscard();

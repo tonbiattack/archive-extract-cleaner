@@ -247,17 +247,35 @@ func TestRowsCacheDoesNotAuthorizeChangedContent(t *testing.T) {
 	}
 }
 
-func TestDiscardRejectsTargetInsideOtherScannedFolder(t *testing.T) {
+// 他の項目のフォルダの内側にある対象は、その項目を選択していなければ破棄できる。
+// 外側のフォルダの中身が変わるため、外側の判定は付け直しになる。
+func TestDiscardAllowsTargetInsideUnselectedScannedFolder(t *testing.T) {
 	root := t.TempDir()
 	folder := filepath.Join(root, "dir")
 	os.Mkdir(folder, 0700)
 	p := filepath.Join(folder, "x.zip")
 	os.WriteFile(p, []byte("x"), 0600)
-	a := &App{items: []model.Item{{ID: "a", ZipPath: p}, {ID: "b", FolderPath: folder}}, index: map[string]int{"a": 0, "b": 1}, roots: []string{root}, triagePath: filepath.Join(t.TempDir(), "triage.json")}
-	if _, err := a.SetTriageDetailed("a", "discard"); err != nil {
+	a := newTestApp(t)
+	a.items = []model.Item{{ID: "a", ZipPath: p}, {ID: "b", FolderPath: folder}}
+	a.index = map[string]int{"a": 0, "b": 1}
+	a.roots = []string{root}
+	for _, id := range []string{"a", "b"} {
+		if _, err := a.SetTriageDetailed(id, "discard"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview, err := a.PreviewDiscard([]string{"a"})
+	if err != nil {
+		t.Fatalf("target inside another item's folder must be discardable: %v", err)
+	}
+	if _, err := a.RecycleDiscardDetailed(preview.Token, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.PreviewDiscard([]string{"a"}); err == nil {
-		t.Fatal("target belongs to another scanned folder")
+	decisions, err := readTriage(a.triageFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := triageState(a.items[1], a.roots, decisions); got == "discard" {
+		t.Fatalf("the outer item's decision must not survive a change inside its folder, got %s", got)
 	}
 }

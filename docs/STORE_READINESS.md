@@ -47,7 +47,7 @@ Windows SDK `MakeAppx 10.0.26100.9457` で Wails の Windows x64 EXE、仮アイ
 $env:MSIX_IDENTITY_NAME = "tonbiattack.ZipSweep"
 $env:MSIX_PUBLISHER     = "CN=2F14A66E-02DF-43E2-93E0-5C5900B38D2E"
 $env:MSIX_PUBLISHER_DISPLAY_NAME = "tonbiattack"
-$env:MSIX_VERSION       = "0.1.0.0"
+$env:MSIX_VERSION       = "0.2.0.0"
 pwsh tools/build-msix.ps1 -Exe build/bin/archive-extract-cleaner.exe -Out build/msix
 ```
 
@@ -146,3 +146,60 @@ CI は正式な識別子（`tonbiattack.ZipSweep` / `CN=2F14A66E-02DF-43E2-93E0-
 - Partner Center への申請と公開（本人の最終承認）
 
 #60 は上記が完了するまでオープンのままにします。
+
+## 更新版の提出（0.2.0）
+
+Store の更新は Partner Center から新しい MSIX をアップロードして提出する。初回公開後に版を上げる手順を次にまとめる。**アップロードと「認定に送信」は本人が Partner Center で行う。** このリポジトリから自動提出はしない。
+
+### 1. 版を上げる
+
+次の 4 点を同じ版に揃える。`branding_test.go` が `wails.json` と `app.go` の不一致を検出し、CI が EXE のバージョンと MSIX マニフェストの版を照合する。
+
+| ファイル | 箇所 | 例 |
+| --- | --- | --- |
+| `app.go` | `const appVersion` | `"0.2.0"` |
+| `wails.json` | `info.productVersion` | `"0.2.0"` |
+| `.github/workflows/ci.yml` | `MSIX_VERSION` と `Identity Version` の期待値 | `0.2.0.0` |
+| `.github/workflows/msix-acceptance.yml` | `MSIX_VERSION` | `0.2.0.0` |
+
+MSIX の `Version` は 4 桁（`0.2.0.0`）。Store は**前回公開した版より大きい**ことを要求する。GitHub Releases のタグ（`v0.2.0`）とは別物だが、揃えておくと混乱しない。
+
+### 2. ローカルでビルドして検証する
+
+```powershell
+$env:Path = "$env:USERPROFILE\go\bin;$env:Path"
+wails build -clean
+$info = [System.Diagnostics.FileVersionInfo]::GetVersionInfo("build/bin/archive-extract-cleaner.exe")
+$info.ProductVersionRaw            # 0.2.0.0 であること
+
+python tools/make_icon.py          # build/store-assets/ を再生成
+$env:MSIX_IDENTITY_NAME = "tonbiattack.ZipSweep"
+$env:MSIX_PUBLISHER     = "CN=2F14A66E-02DF-43E2-93E0-5C5900B38D2E"
+$env:MSIX_PUBLISHER_DISPLAY_NAME = "tonbiattack"
+$env:MSIX_VERSION       = "0.2.0.0"
+pwsh tools/build-msix.ps1 -Exe build/bin/archive-extract-cleaner.exe -Out build/msix
+```
+
+確認する項目:
+
+- `build/msix/ZipSweep.msix` が生成される（約 5 MB）
+- `makeappx unpack` した `AppxManifest.xml` の `Identity Name / Publisher / Version / ProcessorArchitecture` と `Properties PublisherDisplayName` が上の表の値と一致する
+- パッケージ内の `archive-extract-cleaner.exe` の SHA-256 がビルドした EXE と一致する
+- 署名・インストール・WACK まで見たい場合は `msix-acceptance` ワークフローを手動実行する（テスト証明書で署名し、インストールと WACK を実行する）
+
+**Store 提出用の MSIX は署名しない。** Microsoft がホスト時に再署名する。`sign-msix.ps1` はローカル検証用であり、その証明書を提出物に使わない。
+
+### 3. Partner Center で提出する（本人）
+
+1. Partner Center → アプリ `ZipSweep`（Store ID `9P1CF06QFZG6`）→ 「アプリの更新」→ 新しい提出を作成
+2. パッケージに `build/msix/ZipSweep.msix` をアップロード（`Identity Name` が `tonbiattack.ZipSweep`、`Publisher` が `CN=2F14A66E-02DF-43E2-93E0-5C5900B38D2E`、`PublisherDisplayName` が `tonbiattack` であることを確認）
+3. 「このリリースの新機能」に下の文面を貼る
+4. 認定に送信（自動審査 → 公開）
+
+### 4. 0.2.0 の変更点（新機能の文面）
+
+```text
+・破棄の確認で、フォルダの中にあるアーカイブを個別に選べるようになりました（重なった選択は外側のフォルダ 1 回にまとめます）。
+・解凍済みフォルダを残したまま、ZIP だけをごみ箱へ移動できるようになりました。
+・右上の「設定」から、同名アーカイブ検索やスキャンの並列度などを画面で変更できるようになりました。保存は再起動なしで反映されます。
+```

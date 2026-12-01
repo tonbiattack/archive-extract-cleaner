@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/tonbiattack/archive-extract-cleaner/internal/model"
 	"github.com/tonbiattack/archive-extract-cleaner/internal/oplog"
@@ -418,8 +421,73 @@ func (a *App) recycleDiscard(token string, confirmed bool) ([]DiscardResult, err
 		results = append(results, cr)
 		logResult(cov.ItemID, cr)
 	}
+	// 対象を移した結果、空になった親フォルダは残さない。ここが失敗しても
+	// 破棄そのものは完了しているので、監査ログに残すだけにする。
+	for _, pruned := range a.pruneEmptiedParents(results, roots, mover) {
+		results = append(results, pruned)
+		if err := a.appendManualAudit(oplog.Entry{Action: "recycle", Path: pruned.Path, Reason: "prune_empty_parent", Success: true, Error: pruned.Reason}); err != nil {
+			auditErr = errors.Join(auditErr, fmt.Errorf("%s: %w", pruned.Path, err))
+		}
+	}
 	if auditErr != nil {
 		return results, fmt.Errorf("recycle completed; audit failed (do not retry without a new preview): %w", auditErr)
 	}
 	return results, nil
 }
+
+// pruneEmptiedParents は、移動した対象の親フォルダが空になったときに
+// ごみ箱へ移す。スキャンルート自身、ほかの項目が使っているパス、
+// リンクを含むフォルダは removal.Move の検証で拒否される。
+func (a *App) pruneEmptiedParents(results []DiscardResult, roots []string, mover removal.Mover) []DiscardResult {
+	a.mu.Lock()
+	protected := make(map[string]bool, len(a.items)*3)
+	for _, item := range a.items {
+		for _, p := range append([]string{item.ZipPath, item.FolderPath}, item.RelatedFolders...) {
+			if p != "" {
+				protected[pathKey(p)] = true
+			}
+		}
+	}
+	a.mu.Unlock()
+
+	moved := make(map[string]bool, len(results))
+	candidates := make([]string, 0, len(results))
+	for _, r := range results {
+		if !r.Success {
+			continue
+		}
+		moved[pathKey(r.Path)] = true
+		if parent := filepath.Dir(r.Path); parent != r.Path {
+			candidates = append(candidates, parent)
+		}
+	}
+	// 深い方から試す。親を消すとさらに上が空になることがあるので、消すたびに追加する。
+	sort.Slice(candidates, func(i, j int) bool { return len(candidates[i]) > len(candidates[j]) })
+
+	added := make([]DiscardResult, 0, 1)
+	tried := make(map[string]bool, len(candidates))
+	for len(candidates) > 0 {
+		p := candidates[0]
+		candidates = candidates[1:]
+		key := pathKey(p)
+		if tried[key] || moved[key] || protected[key] {
+			continue
+		}
+		tried[key] = true
+		entries, err := os.ReadDir(p)
+		if err != nil || len(entries) > 0 {
+			continue
+		}
+		if r := removal.Move(context.Background(), p, roots, removal.KindFolder, mover); !r.Success {
+			continue
+		}
+		moved[key] = true
+		added = append(added, DiscardResult{Path: p, Success: true, Reason: "空になった親フォルダをごみ箱へ移動しました"})
+		if parent := filepath.Dir(p); parent != p {
+			candidates = append(candidates, parent)
+		}
+	}
+	return added
+}
+
+func pathKey(p string) string { return strings.ToLower(filepath.Clean(p)) }

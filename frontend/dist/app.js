@@ -2360,12 +2360,14 @@
       // 移動が食い違って見えないよう、別に示す。
       const covered = Array.isArray(preview.covered) ? preview.covered : [];
       const coveredNote = covered.length ? '<p class="modal-note">次の項目は親フォルダと一緒にごみ箱へ入るため、個別には移動しません。</p><ul class="move-targets">' + covered.map(entry => '<li>' + esc(entry.path) + ' — ' + esc(entry.coveredBy) + ' に含まれます</li>').join('') + '</ul>' : '';
+      // 移動で親フォルダが空になった場合は一緒に片付ける（空フォルダを残さない）。
+      const pruneNote = '<p class="modal-note">移動したあと親フォルダが空になった場合は、その親フォルダも一緒にごみ箱へ移します（ほかのファイルや項目が残っているフォルダは移動しません）。</p>';
       openModal({
         title: "手動破棄対象の確認", wide: true,
-        body: '<p class="modal-note">以下のすべてのパスをWindowsのごみ箱へ移動します。最後のコピーが失われる可能性があります。</p>' + details + coveredNote,
+        body: '<p class="modal-note">以下のすべてのパスをWindowsのごみ箱へ移動します。最後のコピーが失われる可能性があります。</p>' + details + coveredNote + pruneNote,
         actions: [
           {label: "キャンセル", className: "btn", onClick: closeModal},
-          {label: "確認を続ける", className: "btn danger", onClick: () => openModal({title:"手動破棄の追加確認", wide:true, body:'<p>手動破棄対象を移動すると、最後のコピーが失われる可能性があります。全パスを確認し、破棄することに同意しますか？</p>' + details + coveredNote, actions:[{label:"キャンセル", onClick:closeModal}, {label:"同意してごみ箱に移動", className:"btn danger", onClick:() => executeDiscard(preview.token)}]})}
+          {label: "確認を続ける", className: "btn danger", onClick: () => openModal({title:"手動破棄の追加確認", wide:true, body:'<p>手動破棄対象を移動すると、最後のコピーが失われる可能性があります。全パスを確認し、破棄することに同意しますか？</p>' + details + coveredNote + pruneNote, actions:[{label:"キャンセル", onClick:closeModal}, {label:"同意してごみ箱に移動", className:"btn danger", onClick:() => executeDiscard(preview.token)}]})}
         ]
       });
     } catch (error) { toast("破棄対象の確認に失敗しました（全選択項目は処理されません）: " + (error.message || String(error)), true); }

@@ -67,8 +67,13 @@ func TestAppScanRowsAndDelete(t *testing.T) {
 		t.Fatalf("candidate ids = %v", ids)
 	}
 	options := app.GetMoveOptions(ids)
-	if len(options) != 1 || !options[0].CanFolder || !options[0].CanZip || !options[0].CanBoth {
+	// ZIPのみは「不要」と判定した項目だけ許可する。未判定の段階では選択肢を出さず、
+	// 理由を警告に含める。
+	if len(options) != 1 || !options[0].CanFolder || options[0].CanZip || !options[0].CanBoth {
 		t.Fatalf("options = %+v", options)
+	}
+	if !strings.Contains(options[0].Warning, "不要") {
+		t.Fatalf("warning should explain the triage requirement: %q", options[0].Warning)
 	}
 	requests := []MoveRequest{{ID: ids[0], Method: MoveMethodFolder}}
 	preview, err := app.PreviewMove(requests)

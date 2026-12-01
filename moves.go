@@ -107,6 +107,7 @@ type MoveResponse struct {
 func (a *App) GetMoveOptions(ids []string) []MoveOption {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	decisions, _ := readTriage(a.triageFile())
 	options := make([]MoveOption, 0, len(ids))
 	seen := map[string]struct{}{}
 	for _, id := range ids {
@@ -118,9 +119,29 @@ func (a *App) GetMoveOptions(ids []string) []MoveOption {
 		if !ok {
 			continue
 		}
-		options = append(options, buildMoveOption(a.items[index]))
+		item := a.items[index]
+		option := buildMoveOption(item)
+		// ZIPのみは「不要」と判定した項目だけを許可する。実行時にも同じ判定を
+		// 確認するが、押せてから失敗するより選択肢の段階で理由を示す。
+		if option.CanZip && triageState(item, a.roots, decisions) != "discard" {
+			option.CanZip = false
+			option.Warning = zipOnlyHint(option.Warning)
+		}
+		options = append(options, option)
 	}
 	return options
+}
+
+// zipOnlyHint は「ZIPのみ」が選べない理由を、既存の注意書きに足して返す。
+func zipOnlyHint(existing string) string {
+	const hint = "ZIPのみで移動するには、この項目を先に「不要」と判定してください。"
+	if existing == "" {
+		return hint
+	}
+	if strings.Contains(existing, hint) {
+		return existing
+	}
+	return hint + " " + existing
 }
 
 func (a *App) PreviewMove(requests []MoveRequest) (MovePreview, error) {
@@ -175,11 +196,14 @@ func (a *App) DeleteSelected(requests []MoveRequest, confirmed bool) (MoveRespon
 	if len(requests) == 0 {
 		return MoveResponse{}, errors.New("移動対象が選択されていません")
 	}
-	// Archive disposal is exclusively authorized by the explicit discard preview.
-	// This legacy API permits only verified duplicate-folder cleanup.
+	// アーカイブの破棄は「不要」と判定された項目に限る。解凍済みフォルダの移動は
+	// そのまま許可し、ZIPのみの移動は判定を確認したうえで通す。ZIPとフォルダの
+	// 両方は、破棄プレビュー（対象の集約と covered の表示）を経由させる。
 	for _, request := range requests {
-		if request.Method != MoveMethodFolder {
-			return MoveResponse{}, errors.New("ZIP disposal requires discard preview")
+		switch request.Method {
+		case MoveMethodFolder, MoveMethodZip:
+		default:
+			return MoveResponse{}, errors.New("ZIPとフォルダの両方の移動は破棄プレビューから実行してください")
 		}
 	}
 	a.mu.Lock()
@@ -213,6 +237,14 @@ func (a *App) DeleteSelected(requests []MoveRequest, confirmed bool) (MoveRespon
 		return MoveResponse{}, err
 	}
 	defer unlockTriage()
+	// ZIPのみの移動は、明示的に「不要」と判定した項目だけを対象にする。
+	decisions, err := readTriage(a.triageFile())
+	if err != nil {
+		return MoveResponse{}, err
+	}
+	if err := requireZipOnlyDiscard(requests, items, index, roots, decisions); err != nil {
+		return MoveResponse{}, err
+	}
 
 	seen := map[string]struct{}{}
 	results := make([]MoveResult, 0, len(requests))
@@ -234,30 +266,40 @@ func (a *App) DeleteSelected(requests []MoveRequest, confirmed bool) (MoveRespon
 		}
 		item := items[indexInItems]
 		a.emit("delete:progress", DeleteProgress{Index: position + 1, Total: len(requests), Name: item.DisplayName(), Stage: "revalidating"})
-		unsafeFolder := item.ZipMoved || item.FolderMoved || item.ZipPath == "" || item.FolderPath == ""
-		for _, other := range items {
-			if other.ID == item.ID {
-				continue
-			}
-			// AMBIGUOUS の RelatedFolders は「対応先」ではなく「候補」であり、
-			// どれが実際に対応するか決まっていない。これを重複判定に使うと、
-			// 候補に含まれるだけの無関係なフォルダ（例: 0 (1) (15).zip の候補に
-			// 0 (1) (13) が入る）が永久に移動できなくなる。
-			// 実際に対応が確定している項目だけを重複判定の対象にする。
-			if other.Verdict == model.VerdictAmbiguous {
-				continue
-			}
-			for _, p := range append([]string{other.ZipPath, other.FolderPath}, other.RelatedFolders...) {
-				if p != "" && (winpath.EqualPath(item.FolderPath, p) || winpath.IsWithin(item.FolderPath, p) || winpath.IsWithin(p, item.FolderPath)) {
-					unsafeFolder = true
-				}
-			}
-		}
-		if unsafeFolder {
+		if item.ZipMoved || item.FolderMoved || item.ZipPath == "" || item.FolderPath == "" {
 			skipped++
 			moves.AddMoveResult(dashboard.MoveOutcome{Skipped: true, Bytes: item.Size})
 			results = append(results, MoveResult{ID: item.ID, Method: request.Method, Skipped: true, Reason: unsafeFolderReason(item), LogPath: a.logPath})
 			continue
+		}
+		// ZIPはファイルであり、他の項目を内包しない。内包の判定はフォルダを動かす
+		// ときだけ意味を持つため、ZIPのみの移動では範囲の重なりを拒否しない。
+		if request.Method != MoveMethodZip {
+			unsafeFolder := false
+			for _, other := range items {
+				if other.ID == item.ID {
+					continue
+				}
+				// AMBIGUOUS の RelatedFolders は「対応先」ではなく「候補」であり、
+				// どれが実際に対応するか決まっていない。これを重複判定に使うと、
+				// 候補に含まれるだけの無関係なフォルダ（例: 0 (1) (15).zip の候補に
+				// 0 (1) (13) が入る）が永久に移動できなくなる。
+				// 実際に対応が確定している項目だけを重複判定の対象にする。
+				if other.Verdict == model.VerdictAmbiguous {
+					continue
+				}
+				for _, p := range append([]string{other.ZipPath, other.FolderPath}, other.RelatedFolders...) {
+					if p != "" && (winpath.EqualPath(item.FolderPath, p) || winpath.IsWithin(item.FolderPath, p) || winpath.IsWithin(p, item.FolderPath)) {
+						unsafeFolder = true
+					}
+				}
+			}
+			if unsafeFolder {
+				skipped++
+				moves.AddMoveResult(dashboard.MoveOutcome{Skipped: true, Bytes: item.Size})
+				results = append(results, MoveResult{ID: item.ID, Method: request.Method, Skipped: true, Reason: unsafeFolderReason(item), LogPath: a.logPath})
+				continue
+			}
 		}
 		option := buildMoveOption(item)
 		targets, allowed := moveTargetsForMethod(option, request.Method)
@@ -509,6 +551,29 @@ func targetsBytes(targets []MoveTargetOption) int64 {
 		total += target.Size
 	}
 	return total
+}
+
+// requireZipOnlyDiscard は ZIPのみ の移動が、明示的に「不要」と判定した項目に
+// 限られることを確認する。アーカイブだけを消すと対応するフォルダは残るため、
+// 誤操作を避けて仕分けの判定を必ず経由させる。フォルダの移動は対象外。
+func requireZipOnlyDiscard(requests []MoveRequest, items []model.Item, index map[string]int, roots []string, decisions map[string]triageDecision) error {
+	for _, request := range requests {
+		if request.Method != MoveMethodZip {
+			continue
+		}
+		position, ok := index[request.ID]
+		if !ok {
+			continue // 見つからない項目は移動結果でスキップとして返す
+		}
+		// 既に移動済みのアーカイブは、結果をスキップとして返すためここは通す。
+		if items[position].ZipMoved {
+			continue
+		}
+		if triageState(items[position], roots, decisions) != "discard" {
+			return errors.New("ZIPのみの移動は「不要」と判定した項目だけ実行できます。先に仕分けで不要にしてください")
+		}
+	}
+	return nil
 }
 
 func buildMoveOption(item model.Item) MoveOption {

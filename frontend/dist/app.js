@@ -46,6 +46,7 @@
     logPath: "",
     configPath: "",
     configWarning: "",
+    settings: null,
     limits: null,
     workers: 0,
     ai: null,
@@ -665,7 +666,7 @@
     const clearBtn = el("duplicateClearBtn");
     const hint = enabled
       ? "E/F/G の保存先に同名アーカイブがあるか調べます。同名は同一内容を意味しません"
-      : "同名検索は設定で無効です。config.json の archiveSearch.enabled を true にすると使えます";
+      : "同名検索は設定で無効です。右上の「設定」で有効にできます（config.json の archiveSearch.enabled）";
     if (searchBtn) {
       searchBtn.disabled = !enabled || state.busy;
       searchBtn.title = hint;
@@ -686,7 +687,7 @@
     const box = el("duplicateStatus");
     if (box && !enabled) {
       box.classList.remove("hidden");
-      box.textContent = "同名検索は無効です（config.json の archiveSearch.enabled を true にしてください）";
+      box.textContent = "同名検索は無効です（クリックすると「設定」を開きます / config.json の archiveSearch.enabled）";
     }
   }
 
@@ -695,7 +696,7 @@
   async function runDuplicateSearch(button) {
     if (state.busy) return;
     if (!state.duplicateInfo || !state.duplicateInfo.enabled) {
-      toast("同名検索は設定で無効です。config.json の archiveSearch.enabled を true にしてください", true);
+      toast("同名検索は設定で無効です。右上の「設定」から有効にできます（config.json の archiveSearch.enabled）", true);
       return;
     }
     state.busy = true;
@@ -1533,13 +1534,13 @@
         "</tbody></table>" +
         '<p class="modal-note"><strong>「未確認」を「なし」と読み替えないでください。</strong> ドライブが接続されていないだけの可能性があります。</p>' +
         '<p class="modal-note">この結果は表示専用です。削除の可否や移動の判断には使いません。既定では無効で、' +
-        "設定ファイルの <code>archiveSearch.enabled</code> を <code>true</code> にすると使えます。</p>",
+        "右上の「設定」→「同名アーカイブ検索」で有効にすると使えます（<code>archiveSearch.enabled</code>）。</p>",
     },
     {
       id: "settings",
       label: "設定と上限",
       html:
-        "<p>設定は <code>config.json</code> で行います。変更後はアプリを再起動してください。</p>" +
+        "<p>右上の「設定」から主要な設定を編集して保存できます。保存するとすぐ反映され、再起動は不要です。上限値（<code>limits</code>）だけは <code>config.json</code> を直接編集してください。</p>" +
         '<table class="help-table"><thead><tr><th>キー</th><th>内容</th></tr></thead><tbody>' +
         "<tr><td><code>limits.maxEntries</code></td><td>エントリ数の上限。超えると <code>UNVERIFIED</code></td></tr>" +
         "<tr><td><code>limits.maxTotalBytes</code></td><td>展開後合計サイズの上限</td></tr>" +
@@ -1585,40 +1586,88 @@
     });
   }
 
+  function settingsText(key, value, placeholder) {
+    return (
+      '<input type="text" data-setting="' + key + '" value="' + esc(value == null ? "" : String(value)) +
+      '" placeholder="' + esc(placeholder || "") + '">'
+    );
+  }
+
+  function settingsNumber(key, value, min, max) {
+    return (
+      '<input type="number" data-setting="' + key + '" min="' + min + '" max="' + max +
+      '" value="' + esc(String(Number(value) || 0)) + '">'
+    );
+  }
+
+  function settingsCheck(key, label, checked) {
+    return (
+      '<label class="settings-check"><input type="checkbox" data-setting="' + key + '"' +
+      (checked ? " checked" : "") + "> " + esc(label) + "</label>"
+    );
+  }
+
+  function settingsField(label, input) {
+    return '<div class="settings-field"><span class="settings-label">' + esc(label) + "</span>" + input + "</div>";
+  }
+
+  // showSettings は設定ファイルの主要な値を画面で編集できるようにする。
+  // 上限（limits）は保護のための値なので、設定ファイルの直接編集に残す。
   function showSettings() {
+    const settings = state.settings || {};
     const limits = state.limits || {};
-    let body =
-      '<dl class="detail-grid">' +
-      "<dt>設定ファイル</dt><dd>" + esc(state.configPath || "—") + "</dd>" +
-      "<dt>操作ログ</dt><dd>" + esc(state.logPath || "—") + "</dd>" +
-      "<dt>最大エントリ数</dt><dd>" + esc(limits.maxEntries || "—") + "</dd>" +
-      "<dt>合計展開サイズ上限</dt><dd>" + esc(limits.maxTotalBytes ? fmtBytes(limits.maxTotalBytes) : "—") + "</dd>" +
-      "<dt>単一ファイル上限</dt><dd>" + esc(limits.maxFileBytes ? fmtBytes(limits.maxFileBytes) : "—") + "</dd>" +
-      "<dt>圧縮率上限</dt><dd>" + esc(limits.maxCompressionRatio || "—") + "</dd>" +
-      "<dt>照合の並列度</dt><dd>" + esc(state.workers ? state.workers + "（設定値）" : "自動") + "</dd>" +
-      "<dt>スキャンキャッシュ</dt><dd>" + esc(cacheStatusText()) + "</dd>" +
-      "<dt>対応アーカイブ</dt><dd>" + esc(archiveStatusText()) + "</dd>" +
-      "<dt>AI連携</dt><dd>" +
-        esc(
-          !state.ai || !state.ai.enabled
-            ? "無効"
-            : state.ai.available
-              ? "有効（" + state.ai.model + "）"
-              : "設定済み・接続情報が不足"
-        ) +
-        "</dd>" +
-      "<dt>multi-drive-copy</dt><dd>" + esc(state.multiDriveCopyScript || "—") + (state.multiDriveCopyAvailable ? "" : "（未検出）") + "</dd>" +
-      "<dt>転送プリセット</dt><dd>" + esc(state.multiDriveCopyPreset || "設定画面を開く") + "</dd>" +
-      "</dl>" +
-      '<p class="modal-note">上限を超えたZIPやフォルダは UNVERIFIED となり、削除候補にはなりません。設定ファイルを変更した場合はアプリを再起動してください。</p>' +
-      '<p class="modal-note">multi-drive-copy のスクリプトとプリセットは設定ファイルの <code>multiDriveCopy</code> で指定します。プリセット未指定時は multi-drive-copy の設定画面が開きます。</p>' +
-      '<p class="modal-note">差分スキャンは、削除候補ではない判定だけを再利用します。削除候補は毎回実体を読み直して検証し、ごみ箱移動の直前にも再照合します。</p>' +
-      '<p class="modal-note">7z / RAR の検証には <a href="https://www.7-zip.org/" target="_blank" rel="noreferrer">7-Zip</a> が必要です。未インストールの環境では 7z / RAR は「未検証」として保持され、削除候補になりません。場所を指定する場合は設定ファイルの <code>archiveTool</code> に <code>7z.exe</code> のフルパスを書いてください。</p>';
+    const drives = Array.isArray(settings.archiveSearchDrives) ? settings.archiveSearchDrives.join(", ") : "";
+    const body =
+      '<div id="settingsForm" class="settings-form">' +
+      '<section class="settings-group"><h3>同名アーカイブ検索（E/F/G）</h3>' +
+      settingsCheck("archiveSearchEnabled", "同名検索を有効にする", !!settings.archiveSearchEnabled) +
+      settingsField("ドライブ（カンマ区切り）", settingsText("archiveSearchDrives", drives, "E, F, G")) +
+      settingsField(
+        "保存先フォルダ（各ドライブ内）",
+        settingsText("archiveSearchRelativePath", settings.archiveSearchRelativePath, "空欄ならドライブ直下")
+      ) +
+      settingsCheck("archiveSearchRecursive", "配下のサブフォルダまで検索する", !!settings.archiveSearchRecursive) +
+      settingsField("深さ上限", settingsNumber("archiveSearchMaxDepth", settings.archiveSearchMaxDepth, 1, 32)) +
+      settingsField(
+        "索引の上限（件/ドライブ）",
+        settingsNumber("archiveSearchMaxEntries", settings.archiveSearchMaxEntries, 1, 1000000)
+      ) +
+      "</section>" +
+      '<section class="settings-group"><h3>スキャン</h3>' +
+      settingsField("照合の並列度（0 は自動、上限 16）", settingsNumber("workers", settings.workers, 0, 16)) +
+      settingsField("7z.exe のパス（空欄なら自動検出）", settingsText("archiveTool", settings.archiveTool, "C:\\Program Files\\7-Zip\\7z.exe")) +
+      "</section>" +
+      '<section class="settings-group"><h3>multi-drive-copy</h3>' +
+      settingsField(
+        "スクリプト",
+        settingsText("multiDriveCopyScript", settings.multiDriveCopyScript, "空欄なら既定のインストール先")
+      ) +
+      settingsField("プリセット", settingsText("multiDriveCopyPreset", settings.multiDriveCopyPreset, "空欄なら設定画面を開く")) +
+      "</section>" +
+      '<section class="settings-group"><h3>AI 推薦</h3>' +
+      settingsCheck("aiEnabled", "AI 推薦を有効にする", !!settings.aiEnabled) +
+      settingsField("モデル", settingsText("aiModel", settings.aiModel, "gpt-4o-mini")) +
+      settingsField("接続先（OpenAI 互換）", settingsText("aiEndpoint", settings.aiEndpoint, "https://api.openai.com/v1")) +
+      settingsField("APIキーの環境変数名", settingsText("aiKeyEnv", settings.aiKeyEnv, "ARCHIVE_CLEANER_AI_KEY")) +
+      settingsCheck("aiAllowInsecure", "http:// の接続先を許可する（ローカル推論向け）", !!settings.aiAllowInsecure) +
+      '<p class="modal-note">APIキーの値そのものは保存しません。指定した環境変数から読みます。' +
+      (settings.aiKeyEnv ? "（" + esc(settings.aiKeyEnv) + " はこの画面では確認できません）" : "") +
+      "</p>" +
+      "</section>" +
+      "</div>" +
+      '<p class="modal-note">保存すると実行中のアプリへすぐ反映されます。' +
+      "サイズ・件数・圧縮率の上限は保護のための値なので、設定ファイルを直接編集して再起動してください。</p>" +
+      '<p class="modal-note">設定ファイル: <code>' + esc(state.configPath || "—") + "</code></p>" +
+      '<p class="modal-note">スキャンキャッシュ: ' + esc(cacheStatusText()) +
+      " ／ 対応アーカイブ: " + esc(archiveStatusText()) +
+      " ／ 上限: エントリ " + esc(limits.maxEntries || "—") +
+      "・合計 " + esc(limits.maxTotalBytes ? fmtBytes(limits.maxTotalBytes) : "—") +
+      "・単一 " + esc(limits.maxFileBytes ? fmtBytes(limits.maxFileBytes) : "—") + "</p>";
     if (state.configWarning) {
       body += '<p class="modal-note">' + esc(state.configWarning) + "</p>";
     }
     openModal({
-      title: "設定と上限値",
+      title: "設定",
       body,
       actions: [
         {
@@ -1631,9 +1680,62 @@
           className: "btn",
           onClick: () => clearCache(),
         },
-        { label: "閉じる", className: "btn primary", onClick: closeModal },
+        { label: "閉じる", className: "btn", onClick: closeModal },
+        { label: "保存", className: "btn primary", onClick: saveSettings },
       ],
     });
+  }
+
+  function readSettingsForm() {
+    const form = el("settingsForm");
+    if (!form) return null;
+    const values = {};
+    form.querySelectorAll("[data-setting]").forEach((input) => {
+      const key = input.dataset.setting;
+      if (input.type === "checkbox") {
+        values[key] = !!input.checked;
+      } else if (input.type === "number") {
+        values[key] = Number(input.value) || 0;
+      } else {
+        values[key] = input.value.trim();
+      }
+    });
+    return {
+      archiveSearchEnabled: !!values.archiveSearchEnabled,
+      archiveSearchDrives: String(values.archiveSearchDrives || "")
+        .split(/[,\s]+/)
+        .map((drive) => drive.trim())
+        .filter(Boolean),
+      archiveSearchRelativePath: values.archiveSearchRelativePath || "",
+      archiveSearchRecursive: !!values.archiveSearchRecursive,
+      archiveSearchMaxDepth: Number(values.archiveSearchMaxDepth) || 0,
+      archiveSearchMaxEntries: Number(values.archiveSearchMaxEntries) || 0,
+      workers: Number(values.workers) || 0,
+      archiveTool: values.archiveTool || "",
+      multiDriveCopyScript: values.multiDriveCopyScript || "",
+      multiDriveCopyPreset: values.multiDriveCopyPreset || "",
+      aiEnabled: !!values.aiEnabled,
+      aiModel: values.aiModel || "",
+      aiEndpoint: values.aiEndpoint || "",
+      aiKeyEnv: values.aiKeyEnv || "",
+      aiAllowInsecure: !!values.aiAllowInsecure,
+      configPath: state.configPath || "",
+    };
+  }
+
+  async function saveSettings() {
+    const settings = readSettingsForm();
+    if (!settings) return;
+    try {
+      const saved = await api("SaveSettings", settings);
+      state.settings = saved || settings;
+      const info = await api("GetState");
+      if (info) applyAppState(info);
+      closeModal();
+      toast("設定を保存しました");
+    } catch (error) {
+      toast("設定を保存できません: " + (error.message || String(error)), true);
+    }
   }
 
   async function clearCache() {
@@ -3470,6 +3572,9 @@
       api("OpenLog").catch((error) => toast("操作ログを開けません: " + error.message, true));
     });
     settingsBtn.addEventListener("click", showSettings);
+    // 同名検索の無効バナーからも設定を開けるようにする。
+    const duplicateStatusBox = el("duplicateStatus");
+    if (duplicateStatusBox) duplicateStatusBox.addEventListener("click", showSettings);
     const helpBtn = el("helpBtn");
     if (helpBtn) helpBtn.addEventListener("click", () => showHelp());
     const dashboardToggle = el("dashboardToggle");
@@ -3513,6 +3618,33 @@
     return false;
   }
 
+  // applyAppState は GetState の結果を画面へ反映する。設定の保存後にも呼ぶ。
+  function applyAppState(info) {
+    if (!info) return;
+    state.summary = info.summary || null;
+    state.roots = info.roots || [];
+    state.warnings = info.warnings || [];
+    state.warningTotal = info.warningTotal || state.warnings.length;
+    state.logPath = info.logPath || "";
+    state.configPath = info.configPath || "";
+    state.configWarning = info.configWarning || "";
+    state.limits = info.limits || null;
+    state.workers = Number(info.workers) || 0;
+    state.ai = info.ai || null;
+    state.cacheInfo = info.cache || null;
+    state.archiveInfo = info.archive || null;
+    state.duplicateInfo = info.duplicate || null;
+    applyDuplicateAvailability();
+    state.multiDriveCopyScript = info.multiDriveCopyScript || "";
+    state.multiDriveCopyPreset = info.multiDriveCopyPreset || "";
+    state.multiDriveCopyAvailable = !!info.multiDriveCopyAvailable;
+    if (info.version) versionText.textContent = "v" + info.version;
+    renderRoots();
+    renderSummary();
+    renderWarnings();
+    updateBusyUI();
+  }
+
   async function init() {
     loadColumnWidths();
     applyColumnWidths();
@@ -3535,30 +3667,10 @@
     try {
       const info = await api("GetState");
       if (info) {
-        state.summary = info.summary || null;
-        state.roots = info.roots || [];
-        state.warnings = info.warnings || [];
-        state.warningTotal = info.warningTotal || state.warnings.length;
-        state.logPath = info.logPath || "";
-        state.configPath = info.configPath || "";
-        state.configWarning = info.configWarning || "";
-        state.limits = info.limits || null;
-        state.workers = Number(info.workers) || 0;
-        state.ai = info.ai || null;
-        state.cacheInfo = info.cache || null;
-        state.archiveInfo = info.archive || null;
-        state.duplicateInfo = info.duplicate || null;
-        applyDuplicateAvailability();
-        state.multiDriveCopyScript = info.multiDriveCopyScript || "";
-        state.multiDriveCopyPreset = info.multiDriveCopyPreset || "";
-        state.multiDriveCopyAvailable = !!info.multiDriveCopyAvailable;
-        if (info.version) versionText.textContent = "v" + info.version;
+        applyAppState(info);
         if (info.configWarning) toast(info.configWarning, true);
-        renderRoots();
-        renderSummary();
-        renderWarnings();
-        updateBusyUI();
       }
+      state.settings = await api("GetSettings").catch(() => null);
       reloadRows(true);
     } catch (error) {
       versionText.textContent = "";

@@ -1841,3 +1841,25 @@ input[type="checkbox"]:disabled {
   border-radius: 8px;
   display: block;
 }
+
+/* 設定ダイアログのフォーム */
+.settings-form { display: flex; flex-direction: column; gap: 14px; }
+.settings-group { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.settings-group h3 { margin: 0 0 10px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.settings-field { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.settings-field:last-child { margin-bottom: 0; }
+.settings-label { flex: 0 0 220px; font-size: 12px; color: var(--muted); }
+.settings-field input[type="text"],
+.settings-field input[type="number"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+}
+.settings-field input[type="number"] { flex: 0 0 120px; }
+.settings-check { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; }
+.duplicate-status { cursor: pointer; }

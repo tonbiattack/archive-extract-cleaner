@@ -2315,15 +2315,58 @@
     return [];
   }
 
+  // 不要と判定した項目のアーカイブだけをごみ箱へ移す。解凍済みフォルダは残す。
+  function buildZipOnlyRequests(options) {
+    const requests = [];
+    const blocked = [];
+    for (const option of options || []) {
+      if (option && option.canZip) requests.push({ id: option.id, method: "zip" });
+      else if (option) blocked.push(option.name || option.id);
+    }
+    return { requests, blocked };
+  }
+
+  async function beginZipOnly(selection) {
+    if (state.busy || selection.length === 0) return;
+    clearPendingDragSelection();
+    state.busy = true;
+    updateBusyUI();
+    setStatus("ZIPのみの移動対象を確認しています...");
+    try {
+      const ids = selection.map((item) => item.id);
+      const options = await api("GetMoveOptions", ids);
+      const { requests, blocked } = buildZipOnlyRequests(options);
+      if (blocked.length) toast("ZIPのみで移動できない項目があります: " + blocked.join("、"), true);
+      if (requests.length === 0) {
+        toast("ZIPのみで移動できる項目がありません", true);
+        return;
+      }
+      const preview = await api("PreviewMove", requests);
+      if (!window.Triage.validPreview(preview, requests)) throw new Error("全対象のフルパスを確認できません");
+      state.moveOptions = options;
+      state.moveMethods = new Map(requests.map((request) => [request.id, request.method]));
+      state.movePreview = preview;
+      state.moveRequests = requests;
+      showMoveFinalDialog(preview, requests);
+    } catch (error) {
+      toast("ZIPのみの移動を確認できませんでした: " + (error.message || String(error)), true);
+    } finally {
+      state.busy = false;
+      updateBusyUI();
+    }
+  }
+
   function beginContextRecycle() {
     if (state.busy || !state.selected.size) return;
     cancelDragSelection();
-    const selection = Array.from(state.selected, ([id, item]) => ({id, name: item.name, deletable: item.deletable}));
+    const selection = Array.from(state.selected, ([id, item]) => ({id, name: item.name, deletable: item.deletable, triage: item.triage}));
     const blocked = selection.filter(item => !item.deletable);
     const details = blocked.length ? '<p class="result-fail">フォルダ整理は全選択項目が検証済みである必要があります。対象外:</p><ul>' + blocked.map(item => '<li>' + esc(item.name || item.id) + ' — 安全なフォルダ整理の条件を満たしていません</li>').join('') + '</ul>' : '';
+    const zipTargets = selection.filter(item => (item.triage || "") === "discard");
+    const zipBlocked = zipTargets.length !== selection.length;
     openModal({title:"選択項目のごみ箱移動", wide:true,
-      body:'<p>チェック済みの ' + selection.length + ' 項目が対象です。右クリックした行ではなく選択項目を処理します。</p><p>フォルダ整理は検証済みフォルダのみ。破棄は「破棄」と判定済みの項目のアーカイブとフォルダを対象にします。混在する選択は分けてください。</p>' + details,
-      actions:[{label:"キャンセル",onClick:closeModal}, {label:"検証済みフォルダを整理",disabled:blocked.length > 0,onClick:() => beginDelete(selection)}, {label:"破棄と判定した項目を処理",className:"btn danger",onClick:() => beginDiscard(selection)}]});
+      body:'<p>チェック済みの ' + selection.length + ' 項目が対象です。右クリックした行ではなく選択項目を処理します。</p><p>フォルダ整理は検証済みフォルダのみ。破棄は「破棄」と判定済みの項目のアーカイブとフォルダを対象にします。ZIPのみは「不要」と判定済みの項目のアーカイブだけを移動し、解凍済みフォルダは残します。混在する選択は分けてください。</p>' + details,
+      actions:[{label:"キャンセル",onClick:closeModal}, {label:"検証済みフォルダを整理",disabled:blocked.length > 0,onClick:() => beginDelete(selection)}, {label:"不要判定のZIPのみ移動",disabled:zipBlocked,onClick:() => beginZipOnly(zipTargets)}, {label:"破棄と判定した項目を処理",className:"btn danger",onClick:() => beginDiscard(selection)}]});
   }
 
   // 通常ケース（検証済みフォルダのみ）は1画面で完結させる。
@@ -2417,6 +2460,7 @@
             : '<p class="result-fail">移動できる既存パスがありません。</p>') +
           '<div class="move-choices">' +
           radio("folder", "解凍済みフォルダのみ", !option.canFolder, "") +
+          radio("zip", "ZIPのみ（アーカイブだけをごみ箱へ）", !option.canZip, "") +
           "</div>" +
           (option.warning ? '<p class="move-warning">' + esc(option.warning) + "</p>" : "") +
           "</div>"
@@ -2424,7 +2468,7 @@
       })
       .join("");
     const body =
-      '<p class="muted">この操作では解凍済みフォルダのみ移動できます。ZIPを破棄するには、項目を「破棄」と判定し、「破棄と判定した選択項目をごみ箱へ」を使用してください。</p>' +
+      '<p class="muted">解凍済みフォルダのみ移動できます。ZIPのみは「不要」と判定した項目だけ選べます。ZIPとフォルダの両方を破棄するには、項目を「破棄」と判定し、「破棄と判定した選択項目をごみ箱へ」を使用してください。</p>' +
       '<div class="move-list">' +
       cards +
       "</div>" +

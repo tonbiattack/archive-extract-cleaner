@@ -24,7 +24,22 @@ test('cleanup rejects missing backend options rather than a partial subset', asy
 });
 
 test('context route explains ineligible cleanup and offers explicit discard', () => {
- const dialogs=[]; const c={state:{busy:false,selected:new Map([['a',{name:'bad',deletable:false}]])},openModal:o=>dialogs.push(o),closeModal(){},cancelDragSelection(){},beginDelete(){},beginDiscard(){},esc:String};
+ const dialogs=[]; const c={state:{busy:false,selected:new Map([['a',{name:'bad',deletable:false}]])},openModal:o=>dialogs.push(o),closeModal(){},cancelDragSelection(){},beginDelete(){},beginDiscard(){},beginZipOnly(){},esc:String};
  extract('  function beginContextRecycle()', '  async function beginDelete()',c); c.beginContextRecycle();
- assert.match(dialogs[0].body,/bad/); assert.match(dialogs[0].body,/検証/); assert.equal(dialogs[0].actions[1].disabled,true); assert.equal(dialogs[0].actions[2].disabled,undefined);
+ assert.match(dialogs[0].body,/bad/); assert.match(dialogs[0].body,/検証/); assert.equal(dialogs[0].actions[1].disabled,true);
+ // ZIPのみは全選択項目が「不要」判定のときだけ押せる。
+ assert.match(dialogs[0].actions[2].label, /ZIPのみ/);
+ assert.equal(dialogs[0].actions[2].disabled,true);
+ assert.equal(dialogs[0].actions[3].disabled,undefined);
+});
+
+test('zip only requests keep only options the backend allows', () => {
+  const c = {};
+  extract('  function buildZipOnlyRequests(', '  async function beginZipOnly(', c);
+  const result = c.buildZipOnlyRequests([
+    {id:'a', name:'a.zip', canZip:true},
+    {id:'b', name:'b.zip', canZip:false},
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.requests)), [{id:'a', method:'zip'}]);
+  assert.deepEqual(JSON.parse(JSON.stringify(result.blocked)), ['b.zip']);
 });

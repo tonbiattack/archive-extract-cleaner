@@ -107,7 +107,6 @@ type MoveResponse struct {
 func (a *App) GetMoveOptions(ids []string) []MoveOption {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	decisions, _ := readTriage(a.triageFile())
 	options := make([]MoveOption, 0, len(ids))
 	seen := map[string]struct{}{}
 	for _, id := range ids {
@@ -119,29 +118,9 @@ func (a *App) GetMoveOptions(ids []string) []MoveOption {
 		if !ok {
 			continue
 		}
-		item := a.items[index]
-		option := buildMoveOption(item)
-		// ZIPのみは「不要」と判定した項目だけを許可する。実行時にも同じ判定を
-		// 確認するが、押せてから失敗するより選択肢の段階で理由を示す。
-		if option.CanZip && triageState(item, a.roots, decisions) != "discard" {
-			option.CanZip = false
-			option.Warning = zipOnlyHint(option.Warning)
-		}
-		options = append(options, option)
+		options = append(options, buildMoveOption(a.items[index]))
 	}
 	return options
-}
-
-// zipOnlyHint は「ZIPのみ」が選べない理由を、既存の注意書きに足して返す。
-func zipOnlyHint(existing string) string {
-	const hint = "ZIPのみで移動するには、この項目を先に「不要」と判定してください。"
-	if existing == "" {
-		return hint
-	}
-	if strings.Contains(existing, hint) {
-		return existing
-	}
-	return hint + " " + existing
 }
 
 func (a *App) PreviewMove(requests []MoveRequest) (MovePreview, error) {
@@ -237,14 +216,6 @@ func (a *App) DeleteSelected(requests []MoveRequest, confirmed bool) (MoveRespon
 		return MoveResponse{}, err
 	}
 	defer unlockTriage()
-	// ZIPのみの移動は、明示的に「不要」と判定した項目だけを対象にする。
-	decisions, err := readTriage(a.triageFile())
-	if err != nil {
-		return MoveResponse{}, err
-	}
-	if err := requireZipOnlyDiscard(requests, items, index, roots, decisions); err != nil {
-		return MoveResponse{}, err
-	}
 
 	seen := map[string]struct{}{}
 	results := make([]MoveResult, 0, len(requests))
@@ -551,29 +522,6 @@ func targetsBytes(targets []MoveTargetOption) int64 {
 		total += target.Size
 	}
 	return total
-}
-
-// requireZipOnlyDiscard は ZIPのみ の移動が、明示的に「不要」と判定した項目に
-// 限られることを確認する。アーカイブだけを消すと対応するフォルダは残るため、
-// 誤操作を避けて仕分けの判定を必ず経由させる。フォルダの移動は対象外。
-func requireZipOnlyDiscard(requests []MoveRequest, items []model.Item, index map[string]int, roots []string, decisions map[string]triageDecision) error {
-	for _, request := range requests {
-		if request.Method != MoveMethodZip {
-			continue
-		}
-		position, ok := index[request.ID]
-		if !ok {
-			continue // 見つからない項目は移動結果でスキップとして返す
-		}
-		// 既に移動済みのアーカイブは、結果をスキップとして返すためここは通す。
-		if items[position].ZipMoved {
-			continue
-		}
-		if triageState(items[position], roots, decisions) != "discard" {
-			return errors.New("ZIPのみの移動は「不要」と判定した項目だけ実行できます。先に仕分けで不要にしてください")
-		}
-	}
-	return nil
 }
 
 func buildMoveOption(item model.Item) MoveOption {

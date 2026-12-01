@@ -35,34 +35,42 @@ func TestTransferRejectsSharedOrContainingNonSavedItems(t *testing.T) {
 	}
 }
 
-func TestLegacyDeleteCannotBypassDiscardPreview(t *testing.T) {
-	for _, method := range []MoveMethod{MoveMethodZip, MoveMethodBoth} {
-		t.Run(string(method), func(t *testing.T) {
-			root := t.TempDir()
-			zip := filepath.Join(root, "x.zip")
-			folder := filepath.Join(root, "x")
-			if err := testutil.WriteZip(zip, []testutil.Entry{{Name: "x/a.txt", Content: "a"}}); err != nil {
-				t.Fatal(err)
-			}
-			if err := testutil.WriteFile(folder, "a.txt", "a"); err != nil {
-				t.Fatal(err)
-			}
-			a := newTestApp(t)
-			if _, err := a.Scan([]string{root}); err != nil {
-				t.Fatal(err)
-			}
-			ids := a.CandidateIDs(RowQuery{})
-			if len(ids) != 1 {
-				t.Fatal(ids)
-			}
-			if _, err := a.SetTriageDetailed(ids[0], "save"); err != nil {
-				t.Fatal(err)
-			}
-			_, _ = a.DeleteSelected([]MoveRequest{{ID: ids[0], Method: method}}, true)
-			if _, err := os.Stat(zip); err != nil {
-				t.Fatal("saved archive moved without discard preview", err)
-			}
-		})
+// 移動経路は ZIPのみ と フォルダのみ だけを通す。ZIPとフォルダの両方は
+// 破棄プレビュー（対象の集約と covered の表示）を経由させ、直接は動かさない。
+func TestLegacyDeleteOnlyAllowsZipOrFolder(t *testing.T) {
+	root := t.TempDir()
+	zip := filepath.Join(root, "x.zip")
+	folder := filepath.Join(root, "x")
+	if err := testutil.WriteZip(zip, []testutil.Entry{{Name: "x/a.txt", Content: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testutil.WriteFile(folder, "a.txt", "a"); err != nil {
+		t.Fatal(err)
+	}
+	a := newTestApp(t)
+	if _, err := a.Scan([]string{root}); err != nil {
+		t.Fatal(err)
+	}
+	ids := a.CandidateIDs(RowQuery{})
+	if len(ids) != 1 {
+		t.Fatal(ids)
+	}
+	if _, err := a.SetTriageDetailed(ids[0], "save"); err != nil {
+		t.Fatal(err)
+	}
+	// 仕分けの状態に関係なく、内容が一致していれば ZIPのみ で移せる。
+	if _, err := a.DeleteSelected([]MoveRequest{{ID: ids[0], Method: MoveMethodZip}}, true); err != nil {
+		t.Fatalf("zip only must be allowed: %v", err)
+	}
+	if _, err := os.Stat(zip); !os.IsNotExist(err) {
+		t.Fatalf("zip should have moved, stat err = %v", err)
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("folder must stay: %v", err)
+	}
+	// 両方はダイアログを迂回できない。
+	if _, err := a.DeleteSelected([]MoveRequest{{ID: ids[0], Method: MoveMethodBoth}}, true); err == nil {
+		t.Fatal("both must require the discard preview")
 	}
 }
 

@@ -55,15 +55,12 @@ func nestedZipOnlyApp(t *testing.T) (app *App, outerZip, outerFolder, innerZip, 
 }
 
 // 入れ子のアーカイブ（解凍済みフォルダの中に別の zip とフォルダがある）でも、
-// 「不要」と判定済みならアーカイブだけをごみ箱へ移せる。フォルダは残す。
+// アーカイブだけをごみ箱へ移せる。仕分けは不要（ごみ箱から戻せるため）。フォルダは残す。
 func TestZipOnlyMoveMovesArchiveAndKeepsFolder(t *testing.T) {
 	app, outerZip, outerFolder, innerZip, innerFolder := nestedZipOnlyApp(t)
-	if _, err := app.SetTriageDetailed("outer", "discard"); err != nil {
-		t.Fatal(err)
-	}
 	response, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true)
 	if err != nil {
-		t.Fatalf("zip only move must be allowed for a discarded item: %v", err)
+		t.Fatalf("zip only move must be allowed without a triage decision: %v", err)
 	}
 	if len(response.Results) != 1 {
 		t.Fatalf("want 1 result, got %d", len(response.Results))
@@ -88,29 +85,32 @@ func TestZipOnlyMoveMovesArchiveAndKeepsFolder(t *testing.T) {
 	}
 }
 
-// 未判定の項目は、破棄プレビューと同じく「ZIPのみ」でも拒否する。
-func TestZipOnlyMoveRequiresDiscardDecision(t *testing.T) {
-	app, outerZip, _, _, _ := nestedZipOnlyApp(t)
-	_, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true)
-	if err == nil {
-		t.Fatal("zip only move without a discard decision must fail")
-	}
-	if !strings.Contains(err.Error(), "ZIPのみ") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, statErr := os.Stat(outerZip); statErr != nil {
-		t.Fatalf("archive must stay in place: %v", statErr)
-	}
-}
-
-// 保存判定の項目は従来どおり拒否する。
-func TestZipOnlyMoveRejectsSavedItem(t *testing.T) {
+// 仕分けの状態に関係なく、内容が一致しているアーカイブは動かせる。
+func TestZipOnlyMoveAllowsSavedItem(t *testing.T) {
 	app, outerZip, _, _, _ := nestedZipOnlyApp(t)
 	if _, err := app.SetTriageDetailed("outer", "save"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true); err == nil {
-		t.Fatal("zip only move for a saved item must fail")
+	if _, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true); err != nil {
+		t.Fatalf("zip only move for a saved item must be allowed: %v", err)
+	}
+	if _, statErr := os.Stat(outerZip); !os.IsNotExist(statErr) {
+		t.Fatalf("archive should be gone, stat err = %v", statErr)
+	}
+}
+
+// 内容が変わったアーカイブは、安全のため移動しない。
+func TestZipOnlyMoveRefusesChangedContents(t *testing.T) {
+	app, outerZip, outerFolder, _, _ := nestedZipOnlyApp(t)
+	if err := os.WriteFile(filepath.Join(outerFolder, "extra.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	response, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Results) != 1 || response.Results[0].Success {
+		t.Fatalf("want a refusal, got %+v", response.Results)
 	}
 	if _, statErr := os.Stat(outerZip); statErr != nil {
 		t.Fatalf("archive must stay in place: %v", statErr)
@@ -120,43 +120,30 @@ func TestZipOnlyMoveRejectsSavedItem(t *testing.T) {
 // ZIPとフォルダの両方は、破棄プレビュー（対象の集約と covered の表示）を経由させる。
 func TestBothMethodStillRequiresDiscardPreview(t *testing.T) {
 	app, _, _, _, _ := nestedZipOnlyApp(t)
-	if _, err := app.SetTriageDetailed("outer", "discard"); err != nil {
-		t.Fatal(err)
-	}
 	_, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodBoth}}, true)
 	if err == nil || !strings.Contains(err.Error(), "破棄プレビュー") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
-// 選択肢の段階でも、未判定の項目は ZIPのみ を選べないようにする。
-func TestZipOnlyOptionRequiresDiscardTriage(t *testing.T) {
+// 選択肢は最初から ZIPのみ を選べる（仕分けを必須にしない）。
+func TestZipOnlyOptionAvailableWithoutTriage(t *testing.T) {
 	app, _, _, _, _ := nestedZipOnlyApp(t)
 	options := app.GetMoveOptions([]string{"outer"})
 	if len(options) != 1 {
 		t.Fatalf("want 1 option, got %d", len(options))
 	}
-	if options[0].CanZip {
-		t.Fatal("zip only must be unavailable before the item is judged 不要")
-	}
-	if !strings.Contains(options[0].Warning, "不要") {
-		t.Fatalf("want a hint about the needed triage state, got %q", options[0].Warning)
-	}
-	if _, err := app.SetTriageDetailed("outer", "discard"); err != nil {
-		t.Fatal(err)
-	}
-	options = app.GetMoveOptions([]string{"outer"})
 	if !options[0].CanZip {
-		t.Fatalf("zip only must be available after judging 不要: %+v", options[0])
+		t.Fatalf("zip only must be selectable: %+v", options[0])
+	}
+	if !options[0].CanFolder || !options[0].CanBoth {
+		t.Fatalf("other methods must stay available: %+v", options[0])
 	}
 }
 
 // 移動済みのアーカイブは成功ではなくスキップとして返す。
 func TestZipOnlyMoveSkipsAlreadyMovedArchive(t *testing.T) {
 	app, _, _, _, _ := nestedZipOnlyApp(t)
-	if _, err := app.SetTriageDetailed("outer", "discard"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := app.DeleteSelected([]MoveRequest{{ID: "outer", Method: MoveMethodZip}}, true); err != nil {
 		t.Fatal(err)
 	}

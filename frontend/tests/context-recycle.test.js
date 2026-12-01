@@ -27,9 +27,9 @@ test('context route explains ineligible cleanup and offers explicit discard', ()
  const dialogs=[]; const c={state:{busy:false,selected:new Map([['a',{name:'bad',deletable:false}]])},openModal:o=>dialogs.push(o),closeModal(){},cancelDragSelection(){},beginDelete(){},beginDiscard(){},beginZipOnly(){},esc:String};
  extract('  function beginContextRecycle()', '  async function beginDelete()',c); c.beginContextRecycle();
  assert.match(dialogs[0].body,/bad/); assert.match(dialogs[0].body,/検証/); assert.equal(dialogs[0].actions[1].disabled,true);
- // ZIPのみは全選択項目が「不要」判定のときだけ押せる。
+ // ZIPのみは仕分けを必須にせず、いつでも押せる（ごみ箱から戻せるため）。
  assert.match(dialogs[0].actions[2].label, /ZIPのみ/);
- assert.equal(dialogs[0].actions[2].disabled,true);
+ assert.equal(dialogs[0].actions[2].disabled, undefined);
  assert.equal(dialogs[0].actions[3].disabled,undefined);
 });
 

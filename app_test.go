@@ -67,13 +67,9 @@ func TestAppScanRowsAndDelete(t *testing.T) {
 		t.Fatalf("candidate ids = %v", ids)
 	}
 	options := app.GetMoveOptions(ids)
-	// ZIPのみは「不要」と判定した項目だけ許可する。未判定の段階では選択肢を出さず、
-	// 理由を警告に含める。
-	if len(options) != 1 || !options[0].CanFolder || options[0].CanZip || !options[0].CanBoth {
+	// 仕分けを必須にしないので、ZIPのみ も最初から選べる。
+	if len(options) != 1 || !options[0].CanFolder || !options[0].CanZip || !options[0].CanBoth {
 		t.Fatalf("options = %+v", options)
-	}
-	if !strings.Contains(options[0].Warning, "不要") {
-		t.Fatalf("warning should explain the triage requirement: %q", options[0].Warning)
 	}
 	requests := []MoveRequest{{ID: ids[0], Method: MoveMethodFolder}}
 	preview, err := app.PreviewMove(requests)
@@ -239,7 +235,8 @@ func previewHasPath(entries []preview.Entry, path string) bool {
 	return false
 }
 
-func TestLegacyZipAndBothDeletionRejected(t *testing.T) {
+// ZIPのみは直接実行でき、ZIPとフォルダの両方は破棄プレビューを経由させる。
+func TestLegacyZipOnlyAllowedAndBothRejected(t *testing.T) {
 	root := t.TempDir()
 	zipPath := filepath.Join(root, "photos.zip")
 	folder := filepath.Join(root, "photos")
@@ -254,20 +251,29 @@ func TestLegacyZipAndBothDeletionRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids := app.CandidateIDs(RowQuery{Filter: "candidate"})
-	for _, method := range []MoveMethod{MoveMethodZip, MoveMethodBoth} {
-		requests := []MoveRequest{{ID: ids[0], Method: method}}
-		if _, err := app.PreviewMove(requests); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := app.DeleteSelected(requests, true); err == nil {
-			t.Fatalf("legacy %s accepted", method)
-		}
-		if _, err := os.Stat(zipPath); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := os.Stat(folder); err != nil {
-			t.Fatal(err)
-		}
+	both := []MoveRequest{{ID: ids[0], Method: MoveMethodBoth}}
+	if _, err := app.PreviewMove(both); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeleteSelected(both, true); err == nil {
+		t.Fatal("both must require the discard preview")
+	}
+	if _, err := os.Stat(zipPath); err != nil {
+		t.Fatalf("zip must stay after a rejected both request: %v", err)
+	}
+
+	zipOnly := []MoveRequest{{ID: ids[0], Method: MoveMethodZip}}
+	if _, err := app.PreviewMove(zipOnly); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeleteSelected(zipOnly, true); err != nil {
+		t.Fatalf("zip only must be allowed: %v", err)
+	}
+	if _, err := os.Stat(zipPath); !os.IsNotExist(err) {
+		t.Fatalf("zip should be gone, stat err = %v", err)
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("folder must stay: %v", err)
 	}
 }
 

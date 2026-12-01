@@ -274,6 +274,15 @@ archive-extract-cleaner clean "D:\Downloads" --interactive
 - **この結果は表示専用で、削除の可否判定・移動処理・転送候補の決定に使わない。** 既存の ZIP/フォルダ照合とは独立した情報として扱う。
 - 検索は `App.SearchDuplicates` で明示実行し、`App.CancelDuplicateSearch` で中断、`App.ClearDuplicateResults` で破棄する。スキャンし直したら再検索が必要。
 
+### 8.5 設定の画面編集（実装済み）
+
+- GUI右上の「設定」から `config.json` の主要項目を編集して保存できる。対象は同名アーカイブ検索（`enabled` / `drives` / `relativePath` / `recursive` / `maxDepth` / `maxEntries`）、スキャン（`workers` / `archiveTool`）、multi-drive-copy（`scriptPath` / `preset`）、AI 推薦（`enabled` / `model` / `endpoint` / `keyEnv` / `allowInsecure`）。
+- `App.GetSettings` が現在値を返し、`App.SaveSettings` が保存して実行中の App に反映する。保存は `internal/config.Update` を使い、`limits`（保護的な上限値）は画面から変更しない。
+- `config.json` に手書きした未知のキーは保存時に保持する。正規化（`workers` 0-16、ドライブ文字、深さ 1-32、前後空白の除去）は保存時に適用する。
+- AI の接続先・モデルは `ai.enabled` が false でも保持し、設定画面から編集できる（送信可否は `enabled` だけで判定する）。
+- API キーの値そのものは UI に表示しない。環境変数名（`ai.keyEnv`）と、その変数が設定されているかだけを表示する。
+- 保存後は再起動なしでバナー・同名検索ボタン・照合の並列度などに反映する。設定ファイルを直接編集する経路も残す。
+
 ## 9. テスト・受け入れ条件
 - ZIPのみ、フォルダのみ、完全一致、不一致（追加/欠落/内容変更）、破損ZIP、暗号化ZIP、空フォルダ
 - ZIP内のトップディレクトリあり/なし、パス衝突、Zip Slip、ジャンクション、シンボリックリンク

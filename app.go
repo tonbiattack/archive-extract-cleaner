@@ -57,6 +57,8 @@ type App struct {
 	aiEnabled            bool
 	aiModel              string
 	aiKeyEnv             string
+	aiEndpoint           string
+	aiAllowInsecure      bool
 	suggestions          *aiSuggestionStore
 	archiveHashes        *cache.ArchiveHashes
 	scanStore            *cache.ScanStore
@@ -168,6 +170,8 @@ func NewApp() *App {
 		aiEnabled:            cfg.AI.Enabled,
 		aiModel:              cfg.AI.Model,
 		aiKeyEnv:             cfg.AI.APIKeyEnv,
+		aiEndpoint:           cfg.AI.Endpoint,
+		aiAllowInsecure:      cfg.AI.AllowInsecure,
 		suggestions:          &aiSuggestionStore{},
 		archiveHashes:        cache.NewArchiveHashes(cache.DefaultHashesPath()),
 		scanStore:            cache.NewScanStore(cache.DefaultScanPath()),

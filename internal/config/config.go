@@ -130,9 +130,10 @@ func normalize(cfg *Config) {
 	if cfg.AI.Model == "" {
 		cfg.AI.Model = "gpt-4o-mini"
 	}
-	if !cfg.AI.Enabled {
-		// 無効時は接続先を空にして、誤って送信しないようにする。
-		cfg.AI.Endpoint = ""
+	// 接続先は無効時も残す。送信可否は aiConfigured が Enabled で判定するので、
+	// 設定を消すと画面から有効化したときに接続先を入れ直すことになる。
+	if cfg.AI.AllowInsecure && !strings.HasPrefix(strings.ToLower(cfg.AI.Endpoint), "http://") {
+		cfg.AI.AllowInsecure = false
 	}
 	cfg.ArchiveTool = strings.TrimSpace(cfg.ArchiveTool)
 	normalizeArchiveSearch(&cfg.ArchiveSearch)
@@ -187,4 +188,85 @@ func WriteDefault(path string) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o600)
+}
+
+// Save は設定を JSON として書き出す。ディレクトリが無ければ作る。
+func Save(path string, cfg Config) error {
+	if path == "" {
+		var err error
+		path, err = DefaultPath()
+		if err != nil {
+			return err
+		}
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// configKeys は書き戻すトップレベルのキー。手書きされた未知のキーは残す。
+var configKeys = []string{"limits", "multiDriveCopy", "ai", "archiveSearch", "workers", "archiveTool"}
+
+// Update は現在の設定を読み、patch を適用したうえで保存し、保存後の設定を返す。
+//
+// 手書きのコメントや未知のキーは JSON のオブジェクトとして残す。
+func Update(path string, patch func(*Config)) (Config, error) {
+	if path == "" {
+		var err error
+		path, err = DefaultPath()
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	cfg, _, err := Load(path)
+	if err != nil {
+		return Config{}, err
+	}
+	unknown := map[string]json.RawMessage{}
+	if data, readErr := os.ReadFile(path); readErr == nil {
+		if unmarshalErr := json.Unmarshal(data, &unknown); unmarshalErr != nil {
+			return Config{}, unmarshalErr
+		}
+	}
+	if patch != nil {
+		patch(&cfg)
+	}
+	normalize(&cfg)
+	merged := make(map[string]json.RawMessage, len(unknown)+len(configKeys))
+	for key, value := range unknown {
+		merged[key] = value
+	}
+	known := map[string]any{
+		"limits":         cfg.Limits,
+		"multiDriveCopy": cfg.MultiDriveCopy,
+		"ai":             cfg.AI,
+		"archiveSearch":  cfg.ArchiveSearch,
+		"workers":        cfg.Workers,
+		"archiveTool":    cfg.ArchiveTool,
+	}
+	for _, key := range configKeys {
+		raw, marshalErr := json.Marshal(known[key])
+		if marshalErr != nil {
+			return Config{}, marshalErr
+		}
+		merged[key] = raw
+	}
+	data, err := json.MarshalIndent(merged, "", "  ")
+	if err != nil {
+		return Config{}, err
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return Config{}, err
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
 }

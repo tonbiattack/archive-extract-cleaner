@@ -113,7 +113,7 @@ ZIPとフォルダで OS やアーカイバが自動生成するファイルの�
 | 安全策 | 最終確認ダイアログに対象件数・合計サイズ・移動パスを表示。移動直前にZIPとフォルダを再照合し、変化があればスキップ |
 | 連携 | 整理後に残ったZIP/フォルダをレビューし、既存の [multi-drive-copy](https://github.com/tonbiattack/multi-drive-copy) へ引き渡し（ZIP優先、要確認は明示選択） |
 | 記録 | 操作履歴を JSONL で保存し、GUIから開ける |
-| 設定 | サイズ・件数・圧縮率の上限を設定ファイルで変更可能 |
+| 設定 | 同名検索・スキャン・連携・AI 推薦の設定を「設定」ダイアログから変更可能（サイズ・件数・圧縮率の上限は設定ファイル） |
 
 ## 動作環境
 
@@ -216,7 +216,9 @@ pwsh tools/build-msix.ps1 -Exe build/bin/archive-extract-cleaner.exe -Out build/
 
 ## 設定と上限
 
-GUI右上の「設定」から現在値と設定ファイルの場所を確認できます。初回に「設定ファイルを開く」を押すと既定値のファイルを作成します。変更後はアプリを再起動してください。
+GUI右上の「設定」から主要な設定を編集して保存できます。保存すると実行中のアプリへすぐ反映されるため、再起動は不要です。同名検索・スキャン（並列度、7z のパス）・multi-drive-copy・AI 推薦を対象にしています。
+
+`limits`（サイズ・件数・圧縮率の上限）は保護のための値なので、設定ファイルを直接編集してアプリを再起動してください。「設定」の「設定ファイルを開く」で `config.json` を開けます。初回は既定値のファイルを作成します。
 
 ```text
 %AppData%\archive-extract-cleaner\config.json
@@ -352,7 +354,7 @@ JSON は `{"generatedAt", "summary", "roots", "items": [...]}` の形で、各�
 
 ### 有効化
 
-`config.json` の `archiveSearch.enabled` を `true` にします。
+GUI右上の「設定」→「同名アーカイブ検索」で「同名検索を有効にする」をオンにして保存します。`config.json` の `archiveSearch.enabled` を `true` にしても同じです。
 
 ```json
 {

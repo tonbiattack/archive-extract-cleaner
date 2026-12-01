@@ -27,7 +27,7 @@ import (
 	"github.com/tonbiattack/archive-extract-cleaner/internal/winpath"
 )
 
-const appVersion = "0.1.0"
+const appVersion = "0.2.0"
 
 type App struct {
 	ctx context.Context

@@ -7,7 +7,7 @@ const triage = require('../dist/triage.js');
 test('undo restores mixed previous decisions and retries only failed rows', async () => {
   const calls=[]; let failUndo=true;
   const selected=new Map([['a',{triage:'save'}],['b',{triage:'hold'}]]);
-  const c={state:{selected,busy:false,activeId:null}, window:{Triage:triage}, api:async (name,id,value)=>{calls.push([id,value]); if(name==='RestoreTriage' && id==='b' && failUndo) throw new Error('locked'); return {previous:id==='a'?'save':'hold',state:name==='RestoreTriage'?(id==='a'?'save':'hold'):value,undoToken:'token-'+id};}, updateBusyUI(){}, updateSelectionUI(){}, cancelDragSelection(){}, toast(){}, reloadRows(){}};
+  const c={state:{selected,busy:false,activeId:null}, window:{Triage:triage}, api:async (name,id,value)=>{calls.push([id,value]); if(name==='RestoreTriage' && id==='b' && failUndo) throw new Error('locked'); return {previous:id==='a'?'save':'hold',state:name==='RestoreTriage'?(id==='a'?'save':'hold'):value,undoToken:'token-'+id};}, updateBusyUI(){}, updateSelectionUI(){}, cancelDragSelection(){}, toast(){}, reloadRows(){}, openModal(){}, closeModal(){}};
   vm.createContext(c); vm.runInContext(source.slice(source.indexOf('  async function setTriage('),source.indexOf('  // ---------- summary')),c);
   await c.setTriage('discard'); await c.undoTriage();
   failUndo=false; await c.undoTriage();
@@ -16,7 +16,7 @@ test('undo restores mixed previous decisions and retries only failed rows', asyn
 
 test('partial triage update can undo only successful rows', async () => {
   const calls=[]; const notices=[];
-  const c={state:{selected:new Map([['a',{triage:'hold'}],['b',{triage:'save'}]]),busy:false},window:{Triage:triage},api:async (name,id,value)=>{calls.push([id,value]); if(id==='b' && name==='SetTriageDetailed') throw Error('locked'); return {previous:'hold',state:name==='RestoreTriage'?'hold':value,undoToken:'token-'+id};},updateBusyUI(){},updateSelectionUI(){},cancelDragSelection(){},toast:m=>notices.push(m),reloadRows(){}};
+  const c={state:{selected:new Map([['a',{triage:'hold'}],['b',{triage:'save'}]]),busy:false},window:{Triage:triage},api:async (name,id,value)=>{calls.push([id,value]); if(id==='b' && name==='SetTriageDetailed') throw Error('locked'); return {previous:'hold',state:name==='RestoreTriage'?'hold':value,undoToken:'token-'+id};},updateBusyUI(){},updateSelectionUI(){},cancelDragSelection(){},toast:m=>notices.push(m),reloadRows(){},openModal(){},closeModal(){}};
   vm.createContext(c); vm.runInContext(source.slice(source.indexOf('  async function setTriage('),source.indexOf('  // ---------- summary')),c);
   await c.setTriage('discard'); await c.undoTriage();
   assert.deepEqual(calls,[['a','discard'],['b','discard'],['a','token-a']]);

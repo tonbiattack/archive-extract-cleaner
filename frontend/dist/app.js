@@ -1252,6 +1252,7 @@
     if (state.busy || !state.selected.size) return;
     cancelDragSelection();
     const ids = Array.from(state.selected.keys());
+    const chosen = ids.map((id) => state.selected.get(id)).filter(Boolean);
     state.triageUndo = [];
     state.busy = true; updateBusyUI(); updateSelectionUI();
     let completed = 0, failure = "";
@@ -1269,7 +1270,27 @@
     finally {
       toast((failure || completed + " 件の整理状態を更新しました") + (warnings.length ? "。警告: " + warnings.join(" / ") : ""), !!failure || !!warnings.length);
       state.busy = false; updateBusyUI(); updateSelectionUI(); reloadRows(false); if (state.activeId) showDetail(state.activeId);
+      if (!failure) offerFollowUp(value, chosen);
     }
+  }
+
+  // offerFollowUp は、判定したその場で次の動作まで進められるようにする。
+  // 判定だけ残して後からまとめて処理する使い方も残すため、「あとで」を必ず出す。
+  function offerFollowUp(value, chosen) {
+    if (!chosen || !chosen.length) return;
+    if (value !== "discard" && value !== "save") return;
+    const label = value === "discard" ? "破棄" : "保存";
+    const action = value === "discard"
+      ? { label: "今すぐごみ箱へ移す", className: "btn danger", onClick: () => beginDiscard(chosen) }
+      : { label: "今すぐE/F/Gへコピー", className: "btn primary", onClick: () => openTransferReview(chosen.map((item) => item.id)) };
+    openModal({
+      title: label + "にしました（" + chosen.length + " 件）",
+      body: '<p class="modal-note">' + (value === "discard"
+        ? "このままごみ箱へ移しますか？移すと最後のコピーが失われる可能性があります。"
+        : "このまま multi-drive-copy で E/F/G へコピーしますか？") +
+        ' 「あとで」を選ぶと判定だけを残し、あとからまとめて処理できます。</p>',
+      actions: [{label: "あとで", className: "btn", onClick: closeModal}, action],
+    });
   }
 
   async function undoTriage() {
@@ -1298,7 +1319,6 @@
     if (!summary) {
       summaryChips.innerHTML = '<span class="chip">総件数 <strong>0</strong></span>';
       renderDashboard();
-      updateWorkflow();
       return;
     }
     const byVerdict = summary.byVerdict || {};
@@ -1327,37 +1347,11 @@
     }
     summaryChips.innerHTML = chips.join("");
     renderDashboard();
-    updateWorkflow();
   }
 
   function hasScanResult() {
     const summary = state.summary;
     return !!(summary && summary.scannedAt && !String(summary.scannedAt).startsWith("0001-"));
-  }
-
-  function setWorkflowStep(bar, step, stateName) {
-    const element = bar.querySelector('[data-step="' + step + '"]');
-    if (!element) return;
-    element.classList.remove("active", "done");
-    if (stateName) element.classList.add(stateName);
-  }
-
-  function updateWorkflow() {
-    const bar = document.getElementById("workflowBar");
-    if (!bar) return;
-    const scanned = hasScanResult();
-    const launched = state.transferLaunched;
-    setWorkflowStep(bar, "organize", scanned ? "done" : "active");
-    setWorkflowStep(bar, "transfer", scanned ? "active" : "");
-    setWorkflowStep(bar, "cleanup", "");
-    const current = document.getElementById("workflowCurrent");
-    if (current) {
-      current.textContent = launched
-        ? "multi-drive-copyで転送・検証中。結果は受信側で確認"
-        : scanned
-        ? "転送対象をレビューしてください"
-        : "対象フォルダをスキャンしてください";
-    }
   }
 
   function renderWarnings() {
@@ -2901,16 +2895,21 @@
 
   // ---------- multi-drive-copy transfer ----------
 
-  async function openTransferReview() {
+  async function openTransferReview(ids) {
     if (state.busy) {
       toast("処理中は転送を開始できません", true);
       return;
     }
     transferBtn.disabled = true;
     try {
-      const review = await api("GetTransferReview");
+      let review = await api("GetTransferReview");
       if (review && Array.isArray(review.candidates) && review.candidates.some(candidate => !Object.prototype.hasOwnProperty.call(candidate, "triage"))) {
         throw new Error("保存状態を転送候補で確認できません。対応するバックエンドが必要です。");
+      }
+      // その場で判定した項目だけを転送したいときに、対象を絞る。
+      if (review && Array.isArray(review.candidates) && Array.isArray(ids) && ids.length) {
+        const wanted = new Set(ids);
+        review = { ...review, candidates: review.candidates.filter((candidate) => wanted.has(candidate.id)) };
       }
       if (review && Array.isArray(review.candidates)) review.candidates = window.Triage.savedCandidates(review.candidates);
       if (!review || !Array.isArray(review.candidates) || review.candidates.length === 0) {
@@ -3153,12 +3152,10 @@
     const launch = document.getElementById("transferLaunchBtn");
     if (launch) launch.disabled = true;
     state.transferLaunched = false;
-    updateWorkflow();
     try {
       const result = await api("LaunchMultiDriveCopy", paths);
       state.transferLaunched = true;
-      updateWorkflow();
-      closeModal();
+        closeModal();
       const mode = result && result.mode === "manifest" ? "（大量パスのため -SourceListFile 経由）" : "";
       if (result && result.warning) {
         toast(result.warning + " コピー結果は本アプリでは判定しません。", true);
@@ -3172,8 +3169,7 @@
       setStatus("multi-drive-copy を起動しました。転送結果は受信側で確認してください");
     } catch (error) {
       state.transferLaunched = false;
-      updateWorkflow();
-      toast("multi-drive-copy を起動できませんでした: " + error.message, true);
+        toast("multi-drive-copy を起動できませんでした: " + error.message, true);
       if (launch) launch.disabled = false;
     }
   }

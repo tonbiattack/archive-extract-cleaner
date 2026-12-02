@@ -6,7 +6,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../dist/app
 function triageHarness(api) {
   const notices = [];
   const state = {selected:new Map([['a',{triage:'save'}],['b',{triage:'hold'}]]), busy:false};
-  const c = {state, api, window:{Triage:require('../dist/triage.js')}, toast:(...args)=>notices.push(args), cancelDragSelection(){}, updateBusyUI(){}, updateSelectionUI(){}, reloadRows(){}};
+  const c = {state, api, window:{Triage:require('../dist/triage.js')}, toast:(...args)=>notices.push(args), cancelDragSelection(){}, updateBusyUI(){}, updateSelectionUI(){}, reloadRows(){}, openModal(){}, closeModal(){}};
   vm.createContext(c);
   vm.runInContext(source.slice(source.indexOf('  async function setTriage('), source.indexOf('  // ---------- summary')), c);
   return {c,state,notices};

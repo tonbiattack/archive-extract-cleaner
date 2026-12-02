@@ -6,7 +6,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../dist/app
 function triageHarness(api) {
   const notices = [];
   const state = {selected:new Map([['a',{triage:'save'}],['b',{triage:'hold'}]]), busy:false};
-  const c = {state, api, window:{Triage:require('../dist/triage.js')}, toast:(...args)=>notices.push(args), cancelDragSelection(){}, updateBusyUI(){}, updateSelectionUI(){}, reloadRows(){}, openModal(){}, closeModal(){}};
+  const c = {workflowMode:()=>"inline",state, api, window:{Triage:require('../dist/triage.js')}, toast:(...args)=>notices.push(args), cancelDragSelection(){}, updateBusyUI(){}, updateSelectionUI(){}, reloadRows(){}, openModal(){}, closeModal(){}};
   vm.createContext(c);
   vm.runInContext(source.slice(source.indexOf('  async function setTriage('), source.indexOf('  // ---------- summary')), c);
   return {c,state,notices};
@@ -57,7 +57,7 @@ test('legacy undo entries without tokens never invoke restore', async () => {
 test('recycle shows each result and escaped audit warning rather than failure', async () => {
   const dialogs=[], calls=[];
   const state={busy:false,selected:new Map([['a',{}]])};
-  const c={state,api:async (...args)=>{calls.push(args); return {results:[{path:'/a',success:true},{path:'/b',success:false,reason:'locked'}],warning:'audit <failed>'};},openModal:o=>dialogs.push(o),closeModal(){},updateBusyUI(){},updateSelectionUI(){},reloadRows(){},esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')};
+  const c={workflowMode:()=>"inline",state,api:async (...args)=>{calls.push(args); return {results:[{path:'/a',success:true},{path:'/b',success:false,reason:'locked'}],warning:'audit <failed>'};},openModal:o=>dialogs.push(o),closeModal(){},updateBusyUI(){},updateSelectionUI(){},reloadRows(){},esc:s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')};
   vm.createContext(c); vm.runInContext(source.slice(source.indexOf('  async function executeDiscard('),source.indexOf('  // ---------- discard end ----------')),c);
   await c.executeDiscard('tok');
   assert.deepEqual(calls,[['RecycleDiscardDetailed','tok',true]]);

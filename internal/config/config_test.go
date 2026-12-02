@@ -154,3 +154,27 @@ func TestArchiveSearchKeepsExplicitDrives(t *testing.T) {
 		t.Fatalf("explicit settings lost: %+v", cfg.ArchiveSearch)
 	}
 }
+
+// 判定後の進め方は "inline" と "batch" だけを認め、未知の値は既定へ戻す。
+func TestWorkflowModeNormalized(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg, _, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.UI.WorkflowMode != "inline" {
+		t.Fatalf("default workflow mode = %q, want inline", cfg.UI.WorkflowMode)
+	}
+	for mode, want := range map[string]string{"batch": "batch", " BULK ": "batch", "workflow": "batch", "weird": "inline", "": "inline"} {
+		if err := os.WriteFile(path, []byte(`{"ui":{"workflowMode":"`+mode+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.UI.WorkflowMode != want {
+			t.Fatalf("workflow mode %q = %q, want %q", mode, cfg.UI.WorkflowMode, want)
+		}
+	}
+}

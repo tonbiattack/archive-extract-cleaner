@@ -45,11 +45,20 @@ type ArchiveSearch struct {
 	MaxEntries int `json:"maxEntries"`
 }
 
+// UI は画面の見た目と進め方の設定。
+type UI struct {
+	// WorkflowMode は判定したあとの進め方。
+	//   inline: 判定したその場で「今すぐ実行」を促す（工程バーは出さない）
+	//   batch:  工程バーを表示して、あとからまとめて処理する
+	WorkflowMode string `json:"workflowMode"`
+}
+
 type Config struct {
 	Limits         model.Limits   `json:"limits"`
 	MultiDriveCopy MultiDriveCopy `json:"multiDriveCopy"`
 	AI             AI             `json:"ai"`
 	ArchiveSearch  ArchiveSearch  `json:"archiveSearch"`
+	UI             UI             `json:"ui"`
 	// Workers は照合の並列度。0 は自動（CPU数、上限8）。
 	Workers int `json:"workers"`
 	// ArchiveTool は 7z / RAR の検証に使う 7z.exe のパス。
@@ -60,6 +69,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		Limits: model.DefaultLimits(),
+		UI:     UI{WorkflowMode: "inline"},
 		ArchiveSearch: ArchiveSearch{
 			Drives:     []string{"E", "F", "G"},
 			MaxDepth:   8,
@@ -136,7 +146,19 @@ func normalize(cfg *Config) {
 		cfg.AI.AllowInsecure = false
 	}
 	cfg.ArchiveTool = strings.TrimSpace(cfg.ArchiveTool)
+	cfg.UI.WorkflowMode = normalizeWorkflowMode(cfg.UI.WorkflowMode)
 	normalizeArchiveSearch(&cfg.ArchiveSearch)
+}
+
+// normalizeWorkflowMode は判定後の進め方を "inline" か "batch" に寄せる。
+// 未知の値は既定（inline）にする。
+func normalizeWorkflowMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "batch", "bulk", "workflow":
+		return "batch"
+	default:
+		return "inline"
+	}
 }
 
 // normalizeArchiveSearch は同名アーカイブ検索の設定を整える。
@@ -211,7 +233,7 @@ func Save(path string, cfg Config) error {
 }
 
 // configKeys は書き戻すトップレベルのキー。手書きされた未知のキーは残す。
-var configKeys = []string{"limits", "multiDriveCopy", "ai", "archiveSearch", "workers", "archiveTool"}
+var configKeys = []string{"limits", "multiDriveCopy", "ai", "archiveSearch", "ui", "workers", "archiveTool"}
 
 // Update は現在の設定を読み、patch を適用したうえで保存し、保存後の設定を返す。
 //
@@ -247,6 +269,7 @@ func Update(path string, patch func(*Config)) (Config, error) {
 		"multiDriveCopy": cfg.MultiDriveCopy,
 		"ai":             cfg.AI,
 		"archiveSearch":  cfg.ArchiveSearch,
+		"ui":             cfg.UI,
 		"workers":        cfg.Workers,
 		"archiveTool":    cfg.ArchiveTool,
 	}

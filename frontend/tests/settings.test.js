@@ -34,6 +34,7 @@ function baseContext(extra) {
       api: async () => ({}),
       toast: () => {},
       applyAppState: () => {},
+      applyWorkflowMode: () => {},
       clearCache: () => {},
       el: () => null,
       state: { settings: null, configPath: 'C:\\Users\\me\\AppData\\Roaming\\archive-extract-cleaner\\config.json', configWarning: '', limits: { maxEntries: 100 } },

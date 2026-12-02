@@ -1277,6 +1277,7 @@
   // offerFollowUp は、判定したその場で次の動作まで進められるようにする。
   // 判定だけ残して後からまとめて処理する使い方も残すため、「あとで」を必ず出す。
   function offerFollowUp(value, chosen) {
+    if (workflowMode() !== "inline") return;
     if (!chosen || !chosen.length) return;
     if (value !== "discard" && value !== "save") return;
     const label = value === "discard" ? "破棄" : "保存";
@@ -1314,11 +1315,57 @@
 
   // ---------- summary / warnings ----------
 
+  // workflowMode は判定したあとの進め方。設定（ui.workflowMode）で切り替える。
+  //   "batch":  工程バーを出して、あとからまとめて処理する従来の流れ
+  //   "inline": 判定したその場で「今すぐ実行」を促す
+  function workflowMode() {
+    const mode = state.settings && state.settings.uiWorkflowMode;
+    return mode === "batch" ? "batch" : "inline";
+  }
+
+  function applyWorkflowMode() {
+    const bar = document.getElementById("workflowBar");
+    if (!bar) return;
+    const batch = workflowMode() === "batch";
+    bar.classList.toggle("hidden", !batch);
+    if (batch) updateWorkflow();
+  }
+
+  function setWorkflowStep(bar, step, stateName) {
+    const element = bar.querySelector('[data-step="' + step + '"]');
+    if (!element) return;
+    element.classList.remove("active", "done");
+    if (stateName) element.classList.add(stateName);
+  }
+
+  function updateWorkflow() {
+    const bar = document.getElementById("workflowBar");
+    if (!bar) return;
+    if (workflowMode() !== "batch") {
+      bar.classList.add("hidden");
+      return;
+    }
+    const scanned = hasScanResult();
+    const launched = state.transferLaunched;
+    setWorkflowStep(bar, "organize", scanned ? "done" : "active");
+    setWorkflowStep(bar, "transfer", scanned ? "active" : "");
+    setWorkflowStep(bar, "cleanup", "");
+    const current = document.getElementById("workflowCurrent");
+    if (current) {
+      current.textContent = launched
+        ? "multi-drive-copyで転送・検証中。結果は受信側で確認"
+        : scanned
+        ? "転送対象をレビューしてください"
+        : "対象フォルダをスキャンしてください";
+    }
+  }
+
   function renderSummary() {
     const summary = state.summary;
     if (!summary) {
       summaryChips.innerHTML = '<span class="chip">総件数 <strong>0</strong></span>';
       renderDashboard();
+      updateWorkflow();
       return;
     }
     const byVerdict = summary.byVerdict || {};
@@ -1347,6 +1394,7 @@
     }
     summaryChips.innerHTML = chips.join("");
     renderDashboard();
+    updateWorkflow();
   }
 
   function hasScanResult() {
@@ -1611,6 +1659,13 @@
     );
   }
 
+  function settingsRadio(key, value, label, checked) {
+    return (
+      '<label class="settings-check"><input type="radio" name="' + key + '" data-setting="' + key +
+      '" value="' + value + '"' + (checked ? " checked" : "") + "> " + esc(label) + "</label>"
+    );
+  }
+
   function settingsField(label, input) {
     return '<div class="settings-field"><span class="settings-label">' + esc(label) + "</span>" + input + "</div>";
   }
@@ -1623,6 +1678,12 @@
     const drives = Array.isArray(settings.archiveSearchDrives) ? settings.archiveSearchDrives.join(", ") : "";
     const body =
       '<div id="settingsForm" class="settings-form">' +
+      '<section class="settings-group"><h3>画面</h3>' +
+      settingsRadio("uiWorkflowMode", "inline", "判定したその場で「今すぐ実行」を促す（既定）", settings.uiWorkflowMode !== "batch") +
+      settingsRadio("uiWorkflowMode", "batch", "工程バーを出して、あとからまとめて処理する（従来の流れ）", settings.uiWorkflowMode === "batch") +
+      '<p class="modal-note">「その場で実行」では、破棄・保存にした直後に「今すぐごみ箱へ移す」「今すぐE/F/Gへコピー」を表示します。' +
+      "「まとめて処理」では工程バーを表示し、タブごとにまとめて実行します。</p>" +
+      "</section>" +
       '<section class="settings-group"><h3>同名アーカイブ検索（E/F/G）</h3>' +
       settingsCheck("archiveSearchEnabled", "同名検索を有効にする", !!settings.archiveSearchEnabled) +
       settingsField("ドライブ（カンマ区切り）", settingsText("archiveSearchDrives", drives, "E, F, G")) +
@@ -1698,6 +1759,8 @@
       const key = input.dataset.setting;
       if (input.type === "checkbox") {
         values[key] = !!input.checked;
+      } else if (input.type === "radio") {
+        if (input.checked) values[key] = input.value;
       } else if (input.type === "number") {
         values[key] = Number(input.value) || 0;
       } else {
@@ -1723,6 +1786,7 @@
       aiEndpoint: values.aiEndpoint || "",
       aiKeyEnv: values.aiKeyEnv || "",
       aiAllowInsecure: !!values.aiAllowInsecure,
+      uiWorkflowMode: values.uiWorkflowMode === "batch" ? "batch" : "inline",
       configPath: state.configPath || "",
     };
   }
@@ -1733,6 +1797,7 @@
     try {
       const saved = await api("SaveSettings", settings);
       state.settings = saved || settings;
+      applyWorkflowMode();
       const info = await api("GetState");
       if (info) applyAppState(info);
       closeModal();
@@ -3152,10 +3217,12 @@
     const launch = document.getElementById("transferLaunchBtn");
     if (launch) launch.disabled = true;
     state.transferLaunched = false;
+    updateWorkflow();
     try {
       const result = await api("LaunchMultiDriveCopy", paths);
       state.transferLaunched = true;
-        closeModal();
+      updateWorkflow();
+      closeModal();
       const mode = result && result.mode === "manifest" ? "（大量パスのため -SourceListFile 経由）" : "";
       if (result && result.warning) {
         toast(result.warning + " コピー結果は本アプリでは判定しません。", true);
@@ -3169,7 +3236,8 @@
       setStatus("multi-drive-copy を起動しました。転送結果は受信側で確認してください");
     } catch (error) {
       state.transferLaunched = false;
-        toast("multi-drive-copy を起動できませんでした: " + error.message, true);
+      updateWorkflow();
+      toast("multi-drive-copy を起動できませんでした: " + error.message, true);
       if (launch) launch.disabled = false;
     }
   }
@@ -3679,6 +3747,7 @@
         if (info.configWarning) toast(info.configWarning, true);
       }
       state.settings = await api("GetSettings").catch(() => null);
+      applyWorkflowMode();
       reloadRows(true);
     } catch (error) {
       versionText.textContent = "";

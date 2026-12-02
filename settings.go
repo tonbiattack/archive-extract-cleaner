@@ -29,6 +29,7 @@ type Settings struct {
 	AIEndpoint                string   `json:"aiEndpoint"`
 	AIKeyEnv                  string   `json:"aiKeyEnv"`
 	AIAllowInsecure           bool     `json:"aiAllowInsecure"`
+	UIWorkflowMode            string   `json:"uiWorkflowMode"`
 	ConfigPath                string   `json:"configPath"`
 }
 
@@ -59,6 +60,7 @@ func (a *App) SaveSettings(s Settings) (Settings, error) {
 		cfg.AI.Endpoint = s.AIEndpoint
 		cfg.AI.APIKeyEnv = s.AIKeyEnv
 		cfg.AI.AllowInsecure = s.AIAllowInsecure
+		cfg.UI.WorkflowMode = s.UIWorkflowMode
 	})
 	if err != nil {
 		return Settings{}, fmt.Errorf("設定を保存できません: %w", err)
@@ -84,6 +86,7 @@ func settingsFromConfig(cfg config.Config, path string) Settings {
 		AIEndpoint:                cfg.AI.Endpoint,
 		AIKeyEnv:                  cfg.AI.APIKeyEnv,
 		AIAllowInsecure:           cfg.AI.AllowInsecure,
+		UIWorkflowMode:            cfg.UI.WorkflowMode,
 		ConfigPath:                path,
 	}
 }
@@ -109,6 +112,7 @@ func (a *App) applyConfig(cfg config.Config) {
 	a.aiKeyEnv = cfg.AI.APIKeyEnv
 	a.aiEndpoint = cfg.AI.Endpoint
 	a.aiAllowInsecure = cfg.AI.AllowInsecure
+	a.workflowMode = cfg.UI.WorkflowMode
 	a.advisor = aiConfigured(cfg.AI.Enabled, cfg.AI.Endpoint, cfg.AI.Model, cfg.AI.APIKeyEnv, cfg.AI.AllowInsecure)
 	a.configWarning = ""
 }

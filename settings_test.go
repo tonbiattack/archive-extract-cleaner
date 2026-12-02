@@ -97,3 +97,35 @@ func TestSaveSettingsKeepsHandWrittenKeys(t *testing.T) {
 		t.Fatalf("workers not saved: %d", cfg.Workers)
 	}
 }
+
+// 画面の進め方（ui.workflowMode）も保存され、実行中の App に反映される。
+func TestSaveSettingsStoresWorkflowMode(t *testing.T) {
+	app := newTestApp(t)
+	app.configPath = filepath.Join(t.TempDir(), "config.json")
+
+	if got := app.GetSettings().UIWorkflowMode; got != "inline" {
+		t.Fatalf("unset workflow mode = %q, want inline", got)
+	}
+	saved, err := app.SaveSettings(Settings{UIWorkflowMode: "batch"})
+	if err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	if saved.UIWorkflowMode != "batch" {
+		t.Fatalf("saved workflow mode = %q", saved.UIWorkflowMode)
+	}
+	if app.workflowMode != "batch" {
+		t.Fatalf("applied workflow mode = %q", app.workflowMode)
+	}
+	if got := app.GetSettings().UIWorkflowMode; got != "batch" {
+		t.Fatalf("reloaded workflow mode = %q", got)
+	}
+
+	// 未知の値は inline に寄せる。
+	saved, err = app.SaveSettings(Settings{UIWorkflowMode: "something"})
+	if err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	if saved.UIWorkflowMode != "inline" || app.workflowMode != "inline" {
+		t.Fatalf("unknown mode not normalized: %+v / %q", saved.UIWorkflowMode, app.workflowMode)
+	}
+}

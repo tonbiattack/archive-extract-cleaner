@@ -8,7 +8,7 @@ function extract(start,end,context) { vm.createContext(context); vm.runInContext
 function harness() {
   const modals = [];
   const calls = [];
-  const c = {
+  const c = {workflowMode:()=>"inline",
     openModal: (modal) => modals.push(modal),
     closeModal() {},
     beginDiscard: (selection) => calls.push(['discard', selection.map(item => item.id)]),
@@ -45,7 +45,7 @@ test('hold and unjudged do not interrupt with a follow-up', () => {
 
 test('transfer review can be limited to the items judged now', async () => {
   const reviewed = [];
-  const c = {
+  const c = {workflowMode:()=>"inline",
     state: { busy: false },
     transferBtn: { disabled: false },
     window: { Triage: { savedCandidates: (list) => list } },

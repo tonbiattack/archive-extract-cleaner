@@ -80,6 +80,8 @@
     previewSearch: "",
     previewExpanded: new Set(),
     previewScrollTop: 0,
+    // 一覧を作り直す間、スクロール位置を保つための一時的な高さ。
+    pendingScrollHeight: 0,
     previewVisible: [],
     previewVisibleDirty: true,
     dragSelect: null,
@@ -563,7 +565,8 @@
     const focused = document.activeElement;
     const focusedId = focused && rowsEl.contains(focused) && focused.matches('input[data-role="select"]') ? focused.dataset.id : null;
     const total = state.total;
-    virtualEl.style.height = Math.max(0, total) * sizing.row() + "px";
+    const spacer = Math.max(Math.max(0, total) * sizing.row(), state.pendingScrollHeight || 0);
+    virtualEl.style.height = spacer + "px";
 
     if (!total) {
       rowsEl.innerHTML = "";
@@ -860,6 +863,7 @@
         if (generation !== state.generation) return;
         state.pages.set(pageIndex, page.rows || []);
         state.total = Number(page.total) || 0;
+        state.pendingScrollHeight = 0;
         state.initialLoaded = true;
         applyMeta(page);
         renderRows();
@@ -897,6 +901,11 @@
   }
 
   function clearRows(resetScroll) {
+    // 一覧を作り直すたびに先頭へ戻ると、同じ場所を見比べられない。
+    // 高さを 0 にするとブラウザが scrollTop を丸めるので、元の高さを
+    // 確保したまま位置を復元する。
+    const keepTop = resetScroll ? 0 : tableScroll.scrollTop;
+    const keepHeight = resetScroll ? 0 : Math.max(0, state.total) * sizing.row();
     cancelDragSelection();
     state.generation++;
     state.pages.clear();
@@ -904,9 +913,10 @@
     state.total = 0;
     state.initialLoaded = false;
     state.lastRowIndex = null;
-    if (resetScroll) tableScroll.scrollTop = 0;
+    state.pendingScrollHeight = keepHeight;
     updateEmptyState();
     renderRows();
+    if (keepHeight > 0) tableScroll.scrollTop = keepTop;
   }
 
   function reloadRows(resetScroll) {

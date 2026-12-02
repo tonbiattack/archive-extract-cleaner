@@ -76,7 +76,7 @@ jobs:
           MSIX_IDENTITY_NAME: tonbiattack.ZipSweep
           MSIX_PUBLISHER: CN=2F14A66E-02DF-43E2-93E0-5C5900B38D2E
           MSIX_PUBLISHER_DISPLAY_NAME: tonbiattack
-          MSIX_VERSION: 0.2.1.0
+          MSIX_VERSION: 0.2.2.0
         run: |
           pwsh -NoProfile -File tools/build-msix.ps1 -Exe build/bin/archive-extract-cleaner.exe -Out build/msix
 
@@ -99,7 +99,7 @@ jobs:
             "Identity Publisher" = "CN=2F14A66E-02DF-43E2-93E0-5C5900B38D2E"
             "Properties DisplayName" = "ZipSweep"
             "Properties PublisherDisplayName" = "tonbiattack"
-            "Identity Version" = "0.2.1.0"
+            "Identity Version" = "0.2.2.0"
             "Identity ProcessorArchitecture" = "x64"
           }
           $actual = @{

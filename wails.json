@@ -13,7 +13,7 @@
   "info": {
     "companyName": "archive-extract-cleaner",
     "productName": "ZipSweep",
-    "productVersion": "0.2.1",
+    "productVersion": "0.2.2",
     "copyright": "Copyright 2026",
     "comments": "ZIPと解凍済みフォルダの安全な照合・整理ツール"
   }

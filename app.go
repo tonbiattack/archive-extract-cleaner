@@ -27,7 +27,7 @@ import (
 	"github.com/tonbiattack/archive-extract-cleaner/internal/winpath"
 )
 
-const appVersion = "0.2.2"
+const appVersion = "0.2.3"
 
 type App struct {
 	ctx context.Context
@@ -59,6 +59,7 @@ type App struct {
 	aiKeyEnv             string
 	aiEndpoint           string
 	aiAllowInsecure      bool
+	workflowMode         string
 	suggestions          *aiSuggestionStore
 	archiveHashes        *cache.ArchiveHashes
 	scanStore            *cache.ScanStore
@@ -172,6 +173,7 @@ func NewApp() *App {
 		aiKeyEnv:             cfg.AI.APIKeyEnv,
 		aiEndpoint:           cfg.AI.Endpoint,
 		aiAllowInsecure:      cfg.AI.AllowInsecure,
+		workflowMode:         cfg.UI.WorkflowMode,
 		suggestions:          &aiSuggestionStore{},
 		archiveHashes:        cache.NewArchiveHashes(cache.DefaultHashesPath()),
 		scanStore:            cache.NewScanStore(cache.DefaultScanPath()),
